@@ -1,0 +1,43 @@
+# En-têtes de sécurité de CBAB Tournament Manager.
+#
+# Ce fichier est copié tel quel dans le dossier de publication : les
+# hébergeurs qui le lisent (Netlify, Cloudflare Pages) appliquent ces en-têtes
+# à toutes les réponses. Sur un autre hébergeur (Vercel, Nginx, Apache, S3 +
+# CloudFront), reportez les mêmes valeurs dans sa configuration — les en-têtes
+# ne peuvent pas être posés depuis l'application elle-même.
+#
+# `index.html` porte une politique de contenu équivalente en balise <meta>,
+# utile quand l'hébergeur ne sait pas lire ce fichier.
+
+/*
+  # Force HTTPS pendant un an : un visiteur ne peut plus retomber en clair.
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+  # Aucun reniflage de type MIME : un fichier .txt ne peut pas devenir un script.
+  X-Content-Type-Options: nosniff
+
+  # L'application ne se laisse pas encadrer par un autre site (anti-clickjacking).
+  X-Frame-Options: SAMEORIGIN
+
+  # Adresse de provenance : jamais transmise en entier vers un site tiers.
+  Referrer-Policy: strict-origin-when-cross-origin
+
+  # Aucune de ces capacités n'est utilisée : elles sont fermées.
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=()
+
+  # Politique de sécurité du contenu : le navigateur refuse tout ce qui n'est
+  # pas explicitement autorisé, donc une injection de script externe échoue.
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https: wss:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests
+
+# Le service worker et le manifeste ne doivent jamais être servis depuis un
+# cache figé, sinon une mise à jour de l'application n'arrive pas.
+/sw.js
+  Cache-Control: no-cache
+
+/manifest.webmanifest
+  Cache-Control: no-cache
+
+# Les fichiers construits portent une empreinte dans leur nom : ils peuvent
+# être mis en cache longtemps.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

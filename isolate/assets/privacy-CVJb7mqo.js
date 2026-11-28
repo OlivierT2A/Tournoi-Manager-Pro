@@ -1,0 +1,1 @@
+const e="Joueur supprimé",s={removed:["nom et prénom","adresse e-mail","numéro de téléphone","club ou structure","mot de passe et identifiants de connexion","sessions ouvertes sur tous les appareils"],kept:["vos résultats et le classement des tournois déjà joués","votre poids de jeu, pour l'équilibrage des tableaux passés"]};export{e as A,s as E};

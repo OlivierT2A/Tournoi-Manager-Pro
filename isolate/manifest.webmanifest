@@ -1,0 +1,35 @@
+{
+  "name": "CBAB Tournament Manager",
+  "short_name": "CBAB Tournois",
+  "description": "Gestion des tournois internes du club : inscriptions, rondes, tableaux, saisie des scores et classements.",
+  "id": "/",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#2b4ad4",
+  "lang": "fr",
+  "categories": ["sports", "productivity"],
+  "icons": [
+    {
+      "src": "/logo-cbab-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo-cbab-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo-cbab-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

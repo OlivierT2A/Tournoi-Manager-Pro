@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "CBAB Tournament Manager",
+    "slug": "cbab-tournois",
+    "scheme": "cbab-tournois",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#ffffff",
+    "primaryColor": "#2b4ad4",
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff"
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "CBAB Tournois utilise Face ID pour déverrouiller votre session sans ressaisir votre mot de passe."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#2b4ad4",
+          "defaultChannel": "default"
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "fr.cbab.tournois",
+      "infoPlist": {
+        "CFBundleDisplayName": "CBAB Tournois"
+      }
+    },
+    "android": {
+      "package": "fr.cbab.tournois",
+      "versionCode": 1,
+      "permissions": ["POST_NOTIFICATIONS", "VIBRATE"],
+      "adaptiveIcon": {
+        "backgroundColor": "#ffffff",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
