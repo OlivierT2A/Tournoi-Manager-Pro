@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Coque Android : aucune communication en clair, ancres de confiance système.
+  Durcissement complémentaire au TLS du site (docs/SECURITY.md).
+
+  Épinglage de certificat (facultatif, à activer après le déploiement définitif) :
+  décommentez le bloc <pin-set> et remplacez les empreintes par celles de la
+  chaîne servie par Cloudflare pour le domaine du club (voir docs/ANDROID.md).
+  Gardez toujours une empreinte de secours, sinon une rotation de certificat
+  rend l'application inutilisable.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!--
+    <domain-config>
+        <domain includeSubdomains="true">tournois.cbab.fr</domain>
+        <pin-set>
+            <pin digest="SHA-256">REMPLACER_PAR_EMPREINTE_PRINCIPALE=</pin>
+            <pin digest="SHA-256">REMPLACER_PAR_EMPREINTE_DE_SECOURS=</pin>
+        </pin-set>
+    </domain-config>
+    -->
+</network-security-config>

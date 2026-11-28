@@ -1,374 +1,118 @@
-## Overview
-
-This project uses the following tech stack:
-- Vite
-- Typescript
-- React Router v7 (all imports from `react-router` instead of `react-router-dom`)
-- React 19 (for frontend components)
-- Tailwind v4 (for styling)
-- Shadcn UI (for UI components library)
-- Lucide Icons (for icons)
-- Convex (for backend & database)
-- Convex Auth (for authentication)
-- Framer Motion (for animations)
-- Three js (for 3d models)
-
-All relevant files live in the 'src' directory.
-
-Use bun for the package manager.
-
-## Setup
-
-This project is set up already and running on a cloud environment, as well as a convex development in the sandbox.
-
-## Environment Variables
-
-The project is set up with project specific CONVEX_DEPLOYMENT and VITE_CONVEX_URL environment variables on the client side.
-
-The convex server has a separate set of environment variables that are accessible by the convex backend.
-
-Currently, these variables include auth-specific keys: JWKS, JWT_PRIVATE_KEY, and SITE_URL.
-
-
-# Using Authentication (Important!)
-
-You must follow these conventions when using authentication.
-
-## Auth is already set up.
-
-All convex authentication functions are already set up. The auth currently uses email OTP and anonymous users, but can support more.
-
-The email OTP configuration is defined in `src/convex/auth/emailOtp.ts`. DO NOT MODIFY THIS FILE.
-
-Also, DO NOT MODIFY THESE AUTH FILES: `src/convex/auth.config.ts` and `src/convex/auth.ts`.
-
-## Using Convex Auth on the backend
-
-On the `src/convex/users.ts` file, you can use the `getCurrentUser` function to get the current user's data.
-
-## Using Convex Auth on the frontend
-
-The `/auth` page is already set up to use auth. Navigate to `/auth` for all log in / sign up sequences.
-
-You MUST use this hook to get user data. Never do this yourself without the hook:
-```typescript
-import { useAuth } from "@/hooks/use-auth";
-
-const { isLoading, isAuthenticated, user, signIn, signOut } = useAuth();
-```
-
-## Protected Routes
-
-The starter `/dashboard` route is protected with `RequireAuth`. Extend that page
-for the product's authenticated experience, and reuse `RequireAuth` when adding
-another protected route — do NOT hand-roll a redirect to `/auth`, since landing
-on a bare sign-in form with no explanation of what was blocked is confusing.
-
-`RequireAuth` states the block on the page the visitor asked for and sends them
-to `/auth?returnTo=<current route>` when they choose to sign in, so they come
-back to it. Pass `title` and `description` to say what the page is:
-
-```tsx
-<Route
-  path="/dashboard"
-  element={
-    <RequireAuth
-      title="Sign in to view your dashboard"
-      description="Your projects and settings live here."
-    >
-      <Dashboard />
-    </RequireAuth>
-  }
-/>
-```
-
-Pass `redirectImmediately` for a route where bouncing straight to `/auth` really
-is better.
-
-## Auth Page
-
-The auth page is defined in `src/pages/Auth.tsx`. Send sign-in and sign-up actions
-to `/auth`.
-
-## Authorization
-
-You can perform authorization checks on the frontend and backend.
-
-On the frontend, you can use the `useAuth` hook to get the current user's data and authentication state.
-
-You should also be protecting queries, mutations, and actions at the base level, checking for authorization securely.
-
-## Adding a redirect after auth
-
-The `/auth` route in `src/main.tsx` redirects to `/dashboard` by default. If the
-product's main authenticated route is different, update `redirectAfterAuth` to
-that route. A validated same-origin `returnTo` query parameter takes priority so
-users can resume the protected page they originally requested. Never leave an
-authenticated product redirecting back to the public landing page.
-
-## Complete authenticated products
-
-When the requested product implies accounts, a workspace, a dashboard, or other
-signed-in functionality, the task is not complete with only a landing page and
-auth form. Build the main authenticated experience, protect its route, and verify
-that signing in reaches it.
-
-# Frontend Conventions
-
-You will be using the Vite frontend with React 19, Tailwind v4, and Shadcn UI.
-
-Generally, pages should be in the `src/pages` folder, and components should be in the `src/components` folder.
-
-Shadcn primitives are located in the `src/components/ui` folder and should be used by default.
-
-## Page routing
-
-Your page component should go under the `src/pages` folder.
-
-When adding a page, update the react router configuration in `src/main.tsx` to include the new route you just added.
-
-## Shad CN conventions
-
-Follow these conventions when using Shad CN components, which you should use by default.
-- Remember to use "cursor-pointer" to make the element clickable
-- For title text, use the "tracking-tight font-bold" class to make the text more readable
-- Always make apps MOBILE RESPONSIVE. This is important
-- AVOID NESTED CARDS. Try and not to nest cards, borders, components, etc. Nested cards add clutter and make the app look messy.
-- AVOID SHADOWS. Avoid adding any shadows to components. stick with a thin border without the shadow.
-- Avoid skeletons; instead, use the loader2 component to show a spinning loading state when loading data.
-
-
-## Landing Pages
-
-You must always create good-looking designer-level styles to your application. 
-- Make it well animated and fit a certain "theme", ie neo brutalist, retro, neumorphism, glass morphism, etc
-
-Use known images and emojis from online.
-
-If the user is logged in already, show the get started button to say "Dashboard" or "Profile" instead to take them there.
-
-## Responsiveness and formatting
-
-Make sure pages are wrapped in a container to prevent the width stretching out on wide screens. Always make sure they are centered aligned and not off-center.
-
-Always make sure that your designs are mobile responsive. Verify the formatting to ensure it has correct max and min widths as well as mobile responsiveness.
-
-- Always create sidebars for protected dashboard pages and navigate between pages
-- Always create navbars for landing pages
-- On these bars, the created logo should be clickable and redirect to the index page
-
-## Animating with Framer Motion
-
-You must add animations to components using Framer Motion. It is already installed and configured in the project.
-
-To use it, import the `motion` component from `framer-motion` and use it to wrap the component you want to animate.
-
-
-### Other Items to animate
-- Fade in and Fade Out
-- Slide in and Slide Out animations
-- Rendering animations
-- Button clicks and UI elements
-
-Animate for all components, including on landing page and app pages.
-
-## Three JS Graphics
-
-Your app comes with three js by default. You can use it to create 3D graphics for landing pages, games, etc.
-
-
-## Colors
-
-You can override colors in: `src/index.css`
-
-This uses the oklch color format for tailwind v4.
-
-Always use these color variable names.
-
-Make sure all ui components are set up to be mobile responsive and compatible with both light and dark mode.
-
-Set theme using `dark` or `light` variables at the parent className.
-
-## Styling and Theming
-
-When changing the theme, always change the underlying theme of the shad cn components app-wide under `src/components/ui` and the colors in the index.css file.
-
-Avoid hardcoding in colors unless necessary for a use case, and properly implement themes through the underlying shad cn ui components.
-
-When styling, ensure buttons and clickable items have pointer-click on them (don't by default).
-
-Always follow a set theme style and ensure it is tuned to the user's liking.
-
-## Toasts
-
-You should always use toasts to display results to the user, such as confirmations, results, errors, etc.
-
-Use the shad cn Sonner component as the toaster. For example:
-
-```
-import { toast } from "sonner"
-
-import { Button } from "@/components/ui/button"
-export function SonnerDemo() {
-  return (
-    <Button
-      variant="outline"
-      onClick={() =>
-        toast("Event has been created", {
-          description: "Sunday, December 03, 2023 at 9:00 AM",
-          action: {
-            label: "Undo",
-            onClick: () => console.log("Undo"),
-          },
-        })
-      }
-    >
-      Show Toast
-    </Button>
-  )
-}
-```
-
-Remember to import { toast } from "sonner". Usage: `toast("Event has been created.")`
-
-## Dialogs
-
-Always ensure your larger dialogs have a scroll in its content to ensure that its content fits the screen size. Make sure that the content is not cut off from the screen.
-
-Ideally, instead of using a new page, use a Dialog instead. 
-
-# Using the Convex backend
-
-You will be implementing the convex backend. Follow your knowledge of convex and the documentation to implement the backend.
-
-## The Convex Schema
-
-You must correctly follow the convex schema implementation.
-
-The schema is defined in `src/convex/schema.ts`.
-
-Do not include the `_id` and `_creationTime` fields in your queries (it is included by default for each table).
-Do not index `_creationTime` as it is indexed for you. Never have duplicate indexes.
-
-
-## Convex Actions: Using CRUD operations
-
-When running anything that involves external connections, you must use a convex action with "use node" at the top of the file.
-
-You cannot have queries or mutations in the same file as a "use node" action file. Thus, you must use pre-built queries and mutations in other files.
-
-You can also use the pre-installed internal crud functions for the database:
-
-```ts
-// in convex/users.ts
-import { crud } from "convex-helpers/server/crud";
-import schema from "./schema.ts";
-
-export const { create, read, update, destroy } = crud(schema, "users");
-
-// in some file, in an action:
-const user = await ctx.runQuery(internal.users.read, { id: userId });
-
-await ctx.runMutation(internal.users.update, {
-  id: userId,
-  patch: {
-    status: "inactive",
-  },
-});
-```
-
-
-## Sécurité
-
-Les règles appliquées côté serveur (rôles, confidentialité des coordonnées,
-effacement des données personnelles, journal des actions), les en-têtes de
-sécurité et ce qui dépend de l'hébergeur sont décrits dans [`SECURITY.md`](./SECURITY.md).
-
-## Annonces de tournoi et notification par e-mail
-
-Un organisateur (ou un administrateur) rédige une annonce depuis l'onglet
-**Annonces** d'un tournoi : elle apparaît immédiatement dans l'application pour
-les joueurs engagés, puis part par e-mail. Deux voies d'envoi, dans cet ordre :
-
-1. **Resend**, si `RESEND_API_KEY` est configurée — c'est la voie recommandée
-   (le club dispose déjà d'un compte Resend) ;
-2. à défaut, le **service d'expédition intégré à la plateforme** — aucune clé
-   à gérer, l'usage est facturé au déploiement.
-
-Sans aucune des deux, l'annonce reste visible dans l'application et l'état
-d'envoi l'indique honnêtement.
-
-| Variable | Rôle |
+# CBAB Tournois — v2
+
+Réécriture complète de **CBAB Tournament Manager** (v1 : Vite + React + Convex, archivée
+dans [`archive/v1/`](archive/v1/) et hors du build) sur une pile **publiable nativement
+par Freebuff** : une seule application
+**Next.js (App Router)** servie par **Freebuff Sites** (Cloudflare Workers), avec **D1**
+pour la base, **R2** pour les fichiers, **Sign in with Freebuff** pour l'identité et le
+**realtime Sites** pour le suivi des terrains.
+
+Objectifs :
+
+1. **Un seul déploiement** — plus de back-end séparé à administrer (Convex) : l'application
+   web, l'API et la base partent ensemble, en preview comme en production.
+2. **Le téléphone dès la conception** — PWA installable et hors-ligne d'abord (publiée avec
+   le site), puis application Expo native branchée sur la **même API** `v1`.
+3. **Parité fonctionnelle** avec la v1 : inscriptions, 4 formats de tournoi, scores et
+   validations, classements, gymnases, comptes et rôles, annonces, notifications, journal,
+   effacement des données.
+4. **Moins de surprise d'exploitation** : SQL lisible et exportable, rôles vérifiés côté
+   serveur, données personnelles chiffrées au repos, sauvegardes par export D1.
+
+## État
+
+**P1 et le cœur de P2 sont en place.** L'application tourne : connexion, espace joueur,
+espace organisation, référentiel, tournois, tirages de poules, saisie de scores,
+classements, annonces et journal d'audit.
+
+### Ce qui fonctionne
+
+- **Comptes obligatoires** : mot de passe (PBKDF2-SHA256, 100 000 itérations —
+  plafond WebCrypto des Workers — et poivrage HMAC côté serveur, sessions
+  opaques en base), Google et Apple prêts dès que les identifiants sont fournis, Freebuff
+  à brancher au déploiement. Un organisateur crée un compte avec mot de passe provisoire,
+  changement forcé à la première connexion.
+- **Deux espaces** : joueur par défaut, organisation derrière un commutateur, les fonctions
+  de joueur restant accessibles depuis l'administration.
+- **Tournois** : création, inscriptions (validation optionnelle, liste d'attente), retrait,
+  génération des poules et des matchs, rondes successives en ronde continue, saisie des
+  scores, classements calculés à la lecture.
+- **Référentiel** : joueurs et rôles, gymnases, réglages du club, export CSV, journal.
+- **Données personnelles chiffrées** : e-mails, téléphones et contacts sont stockés en
+  AES-256-GCM avec une clé détenue par l'application (`DATA_ENCRYPTION_KEY`), au-dessus
+  du chiffrement D1 natif ; la connexion passe par un index aveugle. Voir
+  [`docs/SECURITY.md`](docs/SECURITY.md).
+- **Durcissement** : TLS Cloudflare + HSTS, CSP et en-têtes de sécurité, limitation des
+  tentatives de connexion (5 par compte / 15 min), autorisations par club pour les
+  scores, révocation des sessions au changement de mot de passe, contrôle
+  `email_verified` des jetons OAuth. Audit et risques résiduels :
+  [`docs/AUDIT-SECURITE.md`](docs/AUDIT-SECURITE.md).
+- **Notifications** : journal dans l'application, file d'e-mail `email_outbox` prête pour
+  Brevo (sans clé, les messages restent marqués « non envoyé »).
+- **Téléphone** : PWA installable (manifeste, icônes, page hors-ligne, service worker
+  prudent) et coque Android Capacitor générée dans `android/` — voir
+  [`docs/ANDROID.md`](docs/ANDROID.md).
+
+### Ce qui reste
+
+Tableau à élimination directe après les poules, rencontres interclubs, championnat à
+l'année, propositions de score par les joueurs, Web Push, compilation et signature de
+l'APK Android depuis Android Studio, envoi réel Brevo + WhatsApp.
+
+### Compte de démonstration (développement uniquement)
+
+`admin@cbab.fr` / `Cbab2026!!` — le jeu de données contient aussi onze joueurs, deux
+gymnases et le « Tournoi de Noël » avec onze inscriptions.
+
+## Documents
+
+| Fichier | Contenu |
 | --- | --- |
-| `RESEND_API_KEY` | Clé d'API Resend (recommandé). Elle donne aussi l'adresse d'expédition par défaut `CBAB Tournament Manager <onboarding@resend.dev>`. |
-| `NOTIFICATIONS_FROM` | Expéditeur (optionnel) des e-mails d'annonce, par exemple `CBAB Tournament Manager <tournois@monclub.fr>`. |
+| [`docs/PLAN-V2.md`](docs/PLAN-V2.md) | Le plan complet : inventaire v1, cible technique, architecture, lots, risques. |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Les 8 décisions à trancher, avec recommandation et impact. |
+| [`docs/schema.sql`](docs/schema.sql) | Le schéma D1 cible (DDL complet, index et contraintes). |
+| [`docs/MIGRATION.md`](docs/MIGRATION.md) | Reprise des données v1 → v2, recette et bascule. |
+| [`docs/API.md`](docs/API.md) | Contrat de l'API `v1` partagée par le web, la PWA et l'app mobile. |
+| [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md) | Canaux, coûts et contrats d'appel : Brevo, WhatsApp, Web Push. |
+| [`docs/INTERFACE.md`](docs/INTERFACE.md) | Deux espaces (joueur / organisation), règles de densité, écrans. |
+| [`docs/ANDROID.md`](docs/ANDROID.md) | PWA et coque Android Capacitor : prérequis, commandes, limites. |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | Chiffrement au repos (D1 + enveloppe applicative), transport, clés, rotation, périmètre. |
+| [`docs/AUDIT-SECURITE.md`](docs/AUDIT-SECURITE.md) | Audit de sécurité : failles trouvées, corrections, risques résiduels, contrôles. |
+| [`design/maquette/index.html`](design/maquette/index.html) | Maquette navigable de l'interface cible (données d'exemple). |
 
-Les adresses des joueurs ne sont **jamais** exposées entre eux : chaque envoi est
-individuel, et l'appel se fait depuis une action de fond
-(`src/convex/notifications.ts`), sans bloquer l'organisateur.
+## Pile
 
-## Notifications et historique sur mobile
-
-Chaque annonce crée aussi une **notification** : un message dans le journal du
-joueur (`notifications`), et une **alerte sur son téléphone** s'il a installé
-l'application mobile. Deux autres familles d'événements passent par le même
-canal : la décision prise sur une inscription (confirmée, en liste d'attente,
-refusée) et un score qui attend la validation de l'adversaire.
-
-Le journal est un **historique** : rien n'en disparaît quand le joueur marque un
-message comme lu. C'est ce que l'onglet *Notifications* de l'application mobile
-affiche, avec un filtre « Non lues » — un message parcouru trop vite entre deux
-matchs se retrouve donc plus tard, avec sa date, son auteur et le tournoi
-concerné.
-
-Côté serveur, tout tient dans `src/convex/push.ts` :
-
-- `pushTokens` enregistre un appareil par installation (jeton Expo), avec le
-  choix du joueur (alertes actives ou coupées pour *cet* appareil) ;
-- `notifications` garde une ligne par message et par destinataire, avec la date
-  de lecture et le résultat de l'envoi (`sent`, `skipped`, `failed`) ;
-- l'envoi part d'une action de fond vers le service d'Expo : l'organisateur
-  n'attend jamais le réseau, et un appareil désinstallé est retiré du registre
-  au lieu d'être relancé indéfiniment.
-
-`EXPO_ACCESS_TOKEN` (onglet *Keys* du projet) est **facultatif** : il renforce
-l'authentification des envois vers Expo. Aucune clé n'est nécessaire pour
-recevoir les notifications — le serveur parle au service d'Expo à partir des
-jetons qu'il a enregistrés. L'application doit en revanche connaître son
-identifiant EAS (`extra.eas.projectId`), et un *development build* est requis :
-Expo Go ne reçoit pas de notifications distantes depuis le SDK 53. Voir
-[`mobile/README.md`](./mobile/README.md).
-
-## Purge des données
-
-Trois ensembles se purgent définitivement, à l'unité ou en masse
-(`src/convex/purge.ts`) :
-
-| Où | Gestes |
+| Couche | Choix |
 | --- | --- |
-| **Détail d'un tournoi** | Suppression unitaire (une popup d'avertissement) : matchs, équipes, inscriptions, annonces et notifications du tournoi partent ensemble. |
-| **Gymnases** | Une corbeille sur chaque fiche (une popup) : le gymnase disparaît de la base, et les tournois qui le référencent perdent seulement le lien — leur fiche n'est pas touchée. |
-| **Joueurs** | Une corbeille sur chaque ligne du registre (une popup) : le compte, ses identifiants, ses appareils et **toutes ses inscriptions** sont supprimés ; les équipes qui ne tiennent plus sont dissoutes. |
-| **Réglages ▸ Zone de danger** | Purge en masse des tournois, des gymnases ou des membres, avec **deux confirmations successives** pour chaque objet, chiffres à l'appui. |
+| Framework | Next.js (App Router), TypeScript strict, React 19 |
+| UI | Tailwind v4 + shadcn/ui (repris de la v1), icônes Lucide |
+| Déploiement | Freebuff Sites (Worker + assets statiques), preview et production séparées |
+| Base | Cloudflare D1 (SQLite), migrations versionnées en SQL |
+| Fichiers | Cloudflare R2 (export CSV, pièces jointes éventuelles) |
+| Identité | Comptes obligatoires : Google, Apple, mot de passe créé par un administrateur, Freebuff en dernier |
+| Temps réel | Realtime Sites (broadcast par salle de tournoi) |
+| E-mail | Brevo (300 envois/jour gratuits, hébergement UE) |
+| WhatsApp | Lien direct `wa.me` gratuit ; Cloud API officielle en option payante |
+| Mobile | PWA (phase 1) puis application Android via Capacitor, même code web (phase 2) |
 
-Côté serveur, deux garde-fous : seuls les administrateurs purgent, et **votre
-compte ainsi que tous les comptes administrateurs sont systématiquement
-épargnés**. La purge en masse traite un lot à la fois (l'interface rappelle la
-mutation jusqu'à zéro), et chaque opération laisse sa ligne au journal d'audit.
-À la différence de l'anonymisation — qui conserve l'historique pour ne pas
-trouer les tableaux —, la purge d'un membre **retire ses inscriptions** : elle
-est le geste indiqué quand les tournois concernés partent aussi.
+## Commandes
 
-## Common Convex Mistakes To Avoid
+```bash
+npm install            # dépendances (lockfile versionné)
+npm run key:generate   # clé de chiffrement des données personnelles dans .dev.vars
+npm run db:migrate     # crée les tables, les index de chiffrement et le journal de sécurité (D1 locale)
+npm run db:encrypt     # chiffre les données personnelles existantes (idempotent)
+npm run db:seed        # jeu de données de démonstration (rejouable, déjà chiffré)
+npm run dev            # Next.js sur 0.0.0.0:3005, bindings D1 locales
+npm run build          # build Next.js
+npm run typecheck      # TypeScript strict
+```
 
-When using convex, make sure:
-- Document IDs are referenced as `_id` field, not `id`.
-- Document ID types are referenced as `Id<"TableName">`, not `string`.
-- Document object types are referenced as `Doc<"TableName">`.
-- Keep schemaValidation to false in the schema file.
-- You must correctly type your code so that it passes the type checker.
-- You must handle null / undefined cases of your convex queries for both frontend and backend, or else it will throw an error that your data could be null or undefined.
-- Always use the `@/folder` path, with `@/convex/folder/file.ts` syntax for importing convex files.
-- This includes importing generated files like `@/convex/_generated/server`, `@/convex/_generated/api`
-- Remember to import functions like useQuery, useMutation, useAction, etc. from `convex/react`
-- NEVER have return type validators.
+Le déploiement se fait par Freebuff Sites (`sites_prepare_next` puis `sites_deploy`) : il
+n'y a **pas** de commande de publication manuelle ni de compte Cloudflare à gérer.
+
+## Hors périmètre
+
+Pas de boutique d'applications dans ce dépôt : l'app Expo se construit avec EAS et des
+comptes Apple/Google, ce que Freebuff ne publie pas. Le plan prévoit l'API et le contrat de
+types nécessaires, pas la publication en magasin.

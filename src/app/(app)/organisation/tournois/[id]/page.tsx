@@ -1,0 +1,369 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Badge, Card, CardBody, EmptyState, Field, Notice, PageHeader, SectionTitle } from "@/components/ui";
+import { requireStaff } from "@/lib/auth";
+import { rows } from "@/lib/db";
+import { formatDate, formatTime } from "@/lib/format";
+import { DISCIPLINE_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
+import { computeStandings, poolLabel } from "@/domain/draw";
+import { getTournament, listEntries, listMatches, listRegistrations } from "@/lib/queries";
+import {
+  addRegistrationByAdmin,
+  addTimedRound,
+  createAnnouncement,
+  decideRegistration,
+  enterScore,
+  generateStructure,
+  setTournamentStatus,
+  startMatch,
+} from "@/app/actions/organisation";
+
+const MESSAGES: Record<string, string> = {
+  ok: "Structure générée : les matchs sont prêts.",
+  score: "Score enregistré.",
+  inscription: "Inscription mise à jour.",
+  annonce: "Annonce publiée et mise en file d'envoi.",
+};
+
+const ERRORS: Record<string, string> = {
+  deja: "La structure de ce tournoi est déjà générée.",
+  inscriptions: "Il faut au moins deux joueurs confirmés pour générer la structure.",
+  score: "Score invalide.",
+  annonce: "Le titre et le message sont obligatoires.",
+  introuvable: "Élément introuvable.",
+  joueur: "Joueur introuvable.",
+};
+
+export default async function ManageTournamentPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
+  await requireStaff();
+  const { id } = await params;
+  const query = await searchParams;
+  const tournament = await getTournament(id);
+  if (!tournament) notFound();
+
+  const settings = parseSettings(tournament.settings);
+  const [registrations, entries, matches, players] = await Promise.all([
+    listRegistrations(id),
+    listEntries(id),
+    listMatches(id),
+    rows<{ id: string; name: string }>("SELECT id, name FROM users WHERE deleted_at IS NULL ORDER BY name LIMIT 300"),
+  ]);
+
+  const registeredUserIds = new Set(registrations.map((registration) => registration.user_id));
+  const available = players.filter((player) => !registeredUserIds.has(player.id));
+  const confirmed = registrations.filter((registration) => registration.status === "confirmed");
+  const pendingRegistrations = registrations.filter((registration) => registration.status === "pending");
+  const finished = matches.filter((match) => match.status === "finished");
+  const poolIndexes = [...new Set(entries.map((entry) => entry.pool_index).filter((value): value is number => value !== null))].sort(
+    (a, b) => a - b,
+  );
+  const timedRounds = [...new Set(matches.filter((match) => match.phase === "timed").map((match) => match.round))].sort(
+    (a, b) => a - b,
+  );
+
+  const message = Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
+  const error = Object.entries(ERRORS).find(([key]) => query[key])?.[1];
+
+  return (
+    <div>
+      <PageHeader
+        title={tournament.name}
+        subtitle={`${formatDate(tournament.start_date)}${tournament.venue_name ? ` · ${tournament.venue_name}` : ""} · ${DISCIPLINE_LABELS[settings.discipline]}`}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={tournament.status === "running" ? "ok" : "accent"}>{STATUS_LABELS[tournament.status]}</Badge>
+            <Link href={`/tournois/${tournament.id}`} className="btn-ghost">
+              Vue joueur
+            </Link>
+          </div>
+        }
+      />
+
+      {message ? (
+        <div className="mt-4">
+          <Notice tone="info">{message}</Notice>
+        </div>
+      ) : null}
+      {error ? (
+        <div className="mt-4">
+          <Notice>{error}</Notice>
+        </div>
+      ) : null}
+
+      <div className="mt-5 grid gap-3.5 md:grid-cols-3">
+        <CardBody>
+          <div className="text-[13px] text-muted">Inscrits confirmés</div>
+          <div className="mt-1 text-2xl font-semibold">
+            {confirmed.length}
+            {tournament.max_participants ? (
+              <span className="text-[15px] font-medium text-muted"> / {tournament.max_participants}</span>
+            ) : null}
+          </div>
+        </CardBody>
+        <CardBody>
+          <div className="text-[13px] text-muted">Demandes en attente</div>
+          <div className="mt-1 text-2xl font-semibold">{pendingRegistrations.length}</div>
+        </CardBody>
+        <CardBody>
+          <div className="text-[13px] text-muted">Matchs joués</div>
+          <div className="mt-1 text-2xl font-semibold">
+            {finished.length}
+            <span className="text-[15px] font-medium text-muted"> / {matches.length}</span>
+          </div>
+        </CardBody>
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {(["open", "running", "finished"] as const).map((status) => (
+          <form key={status} action={setTournamentStatus}>
+            <input type="hidden" name="tournamentId" value={tournament.id} />
+            <input type="hidden" name="status" value={status} />
+            <button
+              type="submit"
+              className={tournament.status === status ? "btn-primary" : "btn-ghost"}
+              disabled={tournament.status === status}
+            >
+              {STATUS_LABELS[status]}
+            </button>
+          </form>
+        ))}
+      </div>
+
+      <SectionTitle>Inscriptions</SectionTitle>
+      <Card>
+        <div className="border-b border-line-soft px-5 py-3.5">
+          <form action={addRegistrationByAdmin} className="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="tournamentId" value={tournament.id} />
+            <select className="select max-w-[280px]" name="userId" defaultValue="" required>
+              <option value="">Inscrire un joueur…</option>
+              {available.map((player) => (
+                <option key={player.id} value={player.id}>
+                  {player.name}
+                </option>
+              ))}
+            </select>
+            <button type="submit" className="btn-ghost">
+              Inscrire
+            </button>
+          </form>
+        </div>
+        {registrations.length === 0 ? (
+          <EmptyState title="Aucune inscription" hint="Les joueurs peuvent s'inscrire depuis leur espace." />
+        ) : (
+          <div>
+            {registrations.map((registration) => (
+              <div key={registration.id} className="list-row">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[14.5px] font-semibold">{registration.player_name}</div>
+                  <div className="mt-0.5 text-[13px] text-muted">
+                    {registration.club_name ?? "Sans club"}
+                    {registration.level ? ` · ${registration.level}` : ""}
+                    {registration.seed_rank ? ` · tête de série ${registration.seed_rank}` : ""}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge
+                    tone={
+                      registration.status === "confirmed"
+                        ? "ok"
+                        : registration.status === "pending"
+                          ? "accent"
+                          : "warn"
+                    }
+                  >
+                    {registration.status === "confirmed"
+                      ? "Confirmé"
+                      : registration.status === "pending"
+                        ? "En attente"
+                        : "Liste d'attente"}
+                  </Badge>
+                  {registration.status !== "confirmed" ? (
+                    <form action={decideRegistration}>
+                      <input type="hidden" name="tournamentId" value={tournament.id} />
+                      <input type="hidden" name="registrationId" value={registration.id} />
+                      <input type="hidden" name="decision" value="confirmed" />
+                      <button type="submit" className="btn-quiet">
+                        Confirmer
+                      </button>
+                    </form>
+                  ) : null}
+                  <form action={decideRegistration}>
+                    <input type="hidden" name="tournamentId" value={tournament.id} />
+                    <input type="hidden" name="registrationId" value={registration.id} />
+                    <input type="hidden" name="decision" value="cancelled" />
+                    <button type="submit" className="btn-quiet text-danger">
+                      Retirer
+                    </button>
+                  </form>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <SectionTitle>Structure et matchs</SectionTitle>
+      {tournament.structure_generated === 0 ? (
+        <Card>
+          <CardBody>
+            <p className="text-sm text-muted">
+              {confirmed.length < 2
+                ? "Confirmez au moins deux inscriptions pour générer les matchs."
+                : settings.format === "timed"
+                  ? "La première ronde compose les paires et programme les matchs."
+                  : `Les ${confirmed.length} joueurs confirmés seront répartis en ${settings.poolCount} poule(s), puis les matchs seront créés.`}
+            </p>
+            <form action={generateStructure} className="mt-4">
+              <input type="hidden" name="tournamentId" value={tournament.id} />
+              <button type="submit" className="btn-primary" disabled={confirmed.length < 2}>
+                {settings.format === "timed" ? "Lancer la première ronde" : "Générer les poules et les matchs"}
+              </button>
+            </form>
+          </CardBody>
+        </Card>
+      ) : (
+        <>
+          {poolIndexes.length > 0 ? (
+            <div className="grid gap-3.5 md:grid-cols-2">
+              {poolIndexes.map((poolIndex) => {
+                const poolEntries = entries.filter((entry) => entry.pool_index === poolIndex);
+                const poolMatches = matches.filter((match) => match.pool_index === poolIndex);
+                const standings = computeStandings(
+                  poolEntries,
+                  poolMatches.map((match) => ({
+                    entryA: match.entry_a,
+                    entryB: match.entry_b,
+                    scoreA: match.score_a,
+                    scoreB: match.score_b,
+                    status: match.status,
+                  })),
+                  { win: settings.pointsWin, draw: settings.pointsDraw, loss: settings.pointsLoss },
+                );
+                return (
+                  <Card key={poolIndex}>
+                    <div className="border-b border-line-soft px-5 py-3.5 text-[13.5px] font-semibold">
+                      {poolLabel(poolIndex)}
+                    </div>
+                    <div className="divide-y divide-line-soft">
+                      {standings.map((line) => (
+                        <div key={line.entryId} className="flex items-center gap-3 px-5 py-2.5 text-[13.5px]">
+                          <span className="w-4 text-muted">{line.rank}</span>
+                          <span className="min-w-0 flex-1 truncate">{line.name}</span>
+                          <span className="w-6 text-right tabular-nums">{line.won}</span>
+                          <span className="w-6 text-right tabular-nums text-muted">{line.lost}</span>
+                          <span className="w-8 text-right tabular-nums text-muted">{line.diff > 0 ? `+${line.diff}` : line.diff}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className="mt-3.5">
+            <Card>
+              {matches.length === 0 ? (
+                <EmptyState title="Aucun match" />
+              ) : (
+                <div>
+                  {matches.map((match) => (
+                    <div key={match.id} className="list-row flex-wrap">
+                      <div className="w-20 shrink-0 text-xs text-muted">{match.label}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[14px] font-medium">
+                          {match.entry_a_name ?? "À déterminer"} — {match.entry_b_name ?? "À déterminer"}
+                        </div>
+                        <div className="mt-0.5 text-xs text-muted">
+                          {match.status === "finished"
+                            ? "Terminé"
+                            : match.status === "running"
+                              ? "En cours"
+                              : "À jouer"}
+                          {match.court ? ` · terrain ${match.court}` : ""}
+                          {match.scheduled_at ? ` · ${formatTime(match.scheduled_at)}` : ""}
+                        </div>
+                      </div>
+                      {match.status === "finished" ? (
+                        <div className="text-[15px] font-semibold tabular-nums">
+                          {match.score_a} – {match.score_b}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <form action={startMatch}>
+                            <input type="hidden" name="matchId" value={match.id} />
+                            <input type="hidden" name="tournamentId" value={match.tournament_id} />
+                            <input
+                              className="input w-14 text-center"
+                              name="court"
+                              type="number"
+                              min={1}
+                              max={settings.courtCount}
+                              placeholder="T."
+                              aria-label="Terrain"
+                            />
+                            <button type="submit" className="btn-quiet">
+                              Lancer
+                            </button>
+                          </form>
+                          <form action={enterScore} className="flex items-center gap-1.5">
+                            <input type="hidden" name="matchId" value={match.id} />
+                            <input type="hidden" name="tournamentId" value={match.tournament_id} />
+                            <input className="input w-14 text-center" name="scoreA" type="number" min={0} max={99} aria-label="Score A" />
+                            <span className="text-xs text-muted">–</span>
+                            <input className="input w-14 text-center" name="scoreB" type="number" min={0} max={99} aria-label="Score B" />
+                            <button type="submit" className="btn-quiet">
+                              OK
+                            </button>
+                          </form>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+
+          {settings.format === "timed" ? (
+            <div className="mt-3.5 flex items-center justify-between gap-3">
+              <p className="text-[13px] text-muted">
+                {timedRounds.length} ronde{timedRounds.length > 1 ? "s" : ""} lancée{timedRounds.length > 1 ? "s" : ""}.
+              </p>
+              <form action={addTimedRound}>
+                <input type="hidden" name="tournamentId" value={tournament.id} />
+                <button type="submit" className="btn-ghost">
+                  Lancer la ronde suivante
+                </button>
+              </form>
+            </div>
+          ) : null}
+        </>
+      )}
+
+      <SectionTitle>Annonce aux inscrits</SectionTitle>
+      <Card className="p-5">
+        <form action={createAnnouncement} className="flex flex-col gap-3.5">
+          <input type="hidden" name="tournamentId" value={tournament.id} />
+          <Field label="Titre">
+            <input className="input" name="title" required minLength={2} placeholder="Tableaux publiés" />
+          </Field>
+          <Field label="Message" hint={`${confirmed.length} inscrit(s) recevront une notification dans l'application.`}>
+            <textarea className="textarea" name="body" rows={3} required minLength={2} />
+          </Field>
+          <div className="flex justify-end">
+            <button type="submit" className="btn-primary">
+              Publier l'annonce
+            </button>
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+}

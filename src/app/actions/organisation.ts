@@ -1,0 +1,647 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireViewer, setPassword, type Viewer } from "@/lib/auth";
+import { getDb, id, row, rows, write } from "@/lib/db";
+import { blindIndex, decryptField, encryptField } from "@/lib/crypto";
+import { isManager, isStaff, canManageTournament, canScoreTournament } from "@/domain/permissions";
+import { DEFAULT_SETTINGS, parseSettings, settingsSchema, type TournamentSettings } from "@/domain/types";
+import { clampInt, cleanText } from "@/lib/security";
+import { effectiveWeight, DEFAULT_LEVEL_GRID } from "@/domain/badminton";
+import {
+  distributeIntoPools,
+  formEntries,
+  formTimedRound,
+  generatePoolMatches,
+  timedMatchDrafts,
+  type RegistrationForDraw,
+} from "@/domain/draw";
+import { getTournament, listMatches, listRegistrations, type RegistrationRecord } from "@/lib/queries";
+import { parseDateInput } from "@/lib/format";
+
+/* -------------------------------------------------------------------------- */
+/*                                  Garde-fous                                */
+/* -------------------------------------------------------------------------- */
+
+async function manager(): Promise<Viewer> {
+  const viewer = await requireViewer();
+  if (!isManager(viewer.role)) redirect("/accueil");
+  return viewer;
+}
+
+async function staff(): Promise<Viewer> {
+  const viewer = await requireViewer();
+  if (!isStaff(viewer.role)) redirect("/accueil");
+  return viewer;
+}
+
+async function assertTournament(tournamentId: string, viewer: Viewer) {
+  const tournament = await getTournament(tournamentId);
+  if (!tournament) redirect("/organisation/tournois?erreur=introuvable");
+  if (!canManageTournament({ role: viewer.role, clubId: viewer.clubId }, tournament.club_id)) {
+    redirect("/organisation/tournois?erreur=droits");
+  }
+  return tournament;
+}
+
+/** Même garde que `assertTournament`, mais ouverte aux arbitres du club. */
+async function staffTournament(tournamentId: string, viewer: Viewer) {
+  const tournament = await getTournament(tournamentId);
+  if (!tournament) redirect("/organisation/tournois?erreur=introuvable");
+  if (!canScoreTournament({ role: viewer.role, clubId: viewer.clubId }, tournament.club_id)) {
+    redirect("/organisation?erreur=droits");
+  }
+  return tournament;
+}
+
+async function log(
+  viewer: Viewer,
+  action: string,
+  targetType: string,
+  targetId: string,
+  targetLabel: string,
+  summary: string,
+): Promise<void> {
+  await write(
+    `INSERT INTO audit_logs (id, actor_id, actor_name, action, target_type, target_id, target_label, summary, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id("log"), viewer.id, viewer.name, action, targetType, targetId, targetLabel, summary, Date.now()],
+  );
+}
+
+function combinedDate(date: string, time: string): number | null {
+  const day = parseDateInput(date);
+  if (day === null) return null;
+  if (!time) return day;
+  const [hours, minutes] = time.split(":").map(Number);
+  return day + (Number(hours) || 0) * 3_600_000 + (Number(minutes) || 0) * 60_000;
+}
+
+function drawRegistrations(registrations: RegistrationRecord[]): RegistrationForDraw[] {
+  return registrations
+    .filter((registration) => registration.status === "confirmed")
+    .map((registration) => ({
+      id: registration.id,
+      name: registration.player_name,
+      weight: effectiveWeight(
+        {
+          licence: (registration.licence as "licensed" | "non_licensed" | "leisure" | null) ?? null,
+          level: registration.level,
+          weightEstimate: registration.weight_estimate,
+        },
+        DEFAULT_LEVEL_GRID,
+      ),
+      seedRank: registration.seed_rank,
+      gender: registration.gender,
+    }));
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                  Tournois                                  */
+/* -------------------------------------------------------------------------- */
+
+export async function createTournament(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const name = cleanText(formData.get("name"), 120);
+  if (name.length < 2) redirect("/organisation/tournois/nouveau?erreur=nom");
+
+  const startDate = String(formData.get("startDate") ?? "");
+  const startTime = String(formData.get("startTime") ?? "09:00");
+  const venueId = cleanText(formData.get("venueId"), 80);
+  const description = cleanText(formData.get("description"), 2000);
+  const maxParticipantsRaw = String(formData.get("maxParticipants") ?? "").trim();
+
+  // Le formulaire peut envoyer n'importe quoi : le schéma zod borne chaque
+  // réglage avant qu'il ne parte en base ou ne pilote un tirage.
+  const parsedSettings = settingsSchema.safeParse({
+    ...DEFAULT_SETTINGS,
+    format: String(formData.get("format") ?? "classic"),
+    discipline: String(formData.get("discipline") ?? "doubles"),
+    poolCount: clampInt(formData.get("poolCount"), 1, 16, 2),
+    courtCount: clampInt(formData.get("courtCount"), 1, 24, 2),
+    hasPools: formData.get("hasPools") === "on",
+    registrationApproval: formData.get("registrationApproval") === "on",
+    scoreEntry: formData.get("scoreEntry") === "players" ? "players" : "officials",
+    pointsPerSet: clampInt(formData.get("pointsPerSet"), 1, 30, 21),
+    roundCount: clampInt(formData.get("roundCount"), 1, 12, 6),
+    pairsRotation: formData.get("pairsRotation") === "fixed" ? "fixed" : "rotating",
+  });
+  const numericSettings: TournamentSettings = parsedSettings.success ? parsedSettings.data : DEFAULT_SETTINGS;
+
+  const tournamentId = id("trn");
+  const now = Date.now();
+  await write(
+    `INSERT INTO tournaments (id, club_id, name, description, venue_id, format, status, start_date, end_date,
+                              max_participants, structure_generated, settings, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, 0, ?, ?, ?, ?)`,
+    [
+      tournamentId,
+      viewer.clubId,
+      name,
+      description || null,
+      venueId || null,
+      numericSettings.format,
+      combinedDate(startDate, startTime),
+      combinedDate(startDate, startTime),
+      maxParticipantsRaw ? clampInt(formData.get("maxParticipants"), 1, 500, 40) : null,
+      JSON.stringify(numericSettings),
+      viewer.id,
+      now,
+      now,
+    ],
+  );
+
+  await log(viewer, "tournament.create", "tournament", tournamentId, name, `Création du tournoi ${name}`);
+  revalidatePath("/organisation/tournois");
+  redirect(`/organisation/tournois/${tournamentId}`);
+}
+
+export async function setTournamentStatus(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const tournamentId = String(formData.get("tournamentId") ?? "");
+  const status = String(formData.get("status") ?? "");
+  const tournament = await assertTournament(tournamentId, viewer);
+  if (!["draft", "open", "running", "finished"].includes(status)) redirect(`/organisation/tournois/${tournamentId}`);
+
+  await write("UPDATE tournaments SET status = ?, updated_at = ? WHERE id = ?", [status, Date.now(), tournamentId]);
+  await log(viewer, "tournament.status", "tournament", tournamentId, tournament.name, `Statut : ${status}`);
+  revalidatePath(`/organisation/tournois/${tournamentId}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                            Structure et matchs                             */
+/* -------------------------------------------------------------------------- */
+
+export async function generateStructure(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const tournamentId = String(formData.get("tournamentId") ?? "");
+  const tournament = await assertTournament(tournamentId, viewer);
+  const settings = parseSettings(tournament.settings);
+
+  if (tournament.structure_generated === 1) {
+    redirect(`/organisation/tournois/${tournamentId}?erreur=deja`);
+  }
+
+  const registrations = drawRegistrations(await listRegistrations(tournamentId));
+  if (registrations.length < 2) {
+    redirect(`/organisation/tournois/${tournamentId}?erreur=inscriptions`);
+  }
+
+  let entries = formEntries(registrations, settings);
+  if (settings.format === "classic" && settings.hasPools) {
+    entries = distributeIntoPools(entries, settings.poolCount);
+  }
+
+  const drafts =
+    settings.format === "timed" && !settings.hasPools
+      ? timedMatchDrafts(entries, 1, 0)
+      : generatePoolMatches(entries);
+
+  const db = getDb();
+  const now = Date.now();
+  const statements = [];
+
+  for (const entry of entries) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO entries (id, tournament_id, name, pool_index, seed_rank, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(entry.id, tournamentId, entry.name, entry.poolIndex, entry.seedRank, viewer.id, now, now),
+    );
+    for (const [position, registrationId] of entry.registrationIds.entries()) {
+      statements.push(
+        db
+          .prepare("INSERT INTO entry_members (entry_id, registration_id, position) VALUES (?, ?, ?)")
+          .bind(entry.id, registrationId, position),
+      );
+    }
+  }
+
+  for (const draft of drafts) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO matches (id, tournament_id, seq, phase, pool_index, round, label, entry_a, entry_b,
+                                status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?)`,
+        )
+        .bind(
+          id("mat"),
+          tournamentId,
+          draft.seq,
+          draft.phase,
+          draft.poolIndex,
+          draft.round,
+          draft.label,
+          draft.entryA,
+          draft.entryB,
+          now,
+          now,
+        ),
+    );
+  }
+
+  statements.push(
+    db
+      .prepare("UPDATE tournaments SET structure_generated = 1, status = 'running', updated_at = ? WHERE id = ?")
+      .bind(now, tournamentId),
+  );
+
+  await db.batch(statements);
+  await log(viewer, "tournament.generate", "tournament", tournamentId, tournament.name, "Structure générée");
+  revalidatePath(`/organisation/tournois/${tournamentId}`);
+  redirect(`/organisation/tournois/${tournamentId}?structure=ok`);
+}
+
+export async function addTimedRound(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const tournamentId = String(formData.get("tournamentId") ?? "");
+  const tournament = await assertTournament(tournamentId, viewer);
+  const settings = parseSettings(tournament.settings);
+
+  const matches = await listMatches(tournamentId);
+  const nextRound = matches.reduce((max, match) => Math.max(max, match.round), 0) + 1;
+  const registrations = drawRegistrations(await listRegistrations(tournamentId));
+  const entries = formTimedRound(registrations, settings, nextRound - 1);
+  const drafts = timedMatchDrafts(entries, nextRound, matches.length);
+  if (drafts.length === 0) redirect(`/organisation/tournois/${tournamentId}?erreur=inscriptions`);
+
+  const db = getDb();
+  const now = Date.now();
+  const statements = [];
+  for (const entry of entries) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO entries (id, tournament_id, name, pool_index, seed_rank, round_index, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
+        )
+        .bind(entry.id, tournamentId, entry.name, nextRound, viewer.id, now, now),
+    );
+    for (const [position, registrationId] of entry.registrationIds.entries()) {
+      statements.push(
+        db
+          .prepare("INSERT INTO entry_members (entry_id, registration_id, position) VALUES (?, ?, ?)")
+          .bind(entry.id, registrationId, position),
+      );
+    }
+  }
+  for (const draft of drafts) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO matches (id, tournament_id, seq, phase, pool_index, round, label, entry_a, entry_b,
+                                status, created_at, updated_at)
+           VALUES (?, ?, ?, 'timed', NULL, ?, ?, ?, ?, 'scheduled', ?, ?)`,
+        )
+        .bind(id("mat"), tournamentId, draft.seq, draft.round, draft.label, draft.entryA, draft.entryB, now, now),
+    );
+  }
+  await db.batch(statements);
+  revalidatePath(`/organisation/tournois/${tournamentId}`);
+  redirect(`/organisation/tournois/${tournamentId}?ronde=${nextRound}`);
+}
+
+export async function enterScore(formData: FormData): Promise<void> {
+  const viewer = await staff();
+  const matchId = cleanText(formData.get("matchId"), 80);
+  const tournamentId = cleanText(formData.get("tournamentId"), 80);
+  // Un arbitre ou un organisateur ne saisit que dans son propre club.
+  await staffTournament(tournamentId, viewer);
+
+  const scoreA = clampInt(formData.get("scoreA"), 0, 99, -1);
+  const scoreB = clampInt(formData.get("scoreB"), 0, 99, -1);
+  if (scoreA < 0 || scoreB < 0) {
+    redirect(`/organisation/tournois/${tournamentId}?erreur=score`);
+  }
+
+  const match = await row<{ entry_a: string | null; entry_b: string | null; status: string }>(
+    "SELECT entry_a, entry_b, status FROM matches WHERE id = ? AND tournament_id = ?",
+    [matchId, tournamentId],
+  );
+  if (!match) redirect(`/organisation/tournois/${tournamentId}?erreur=introuvable`);
+
+  const winner = scoreA === scoreB ? null : scoreA > scoreB ? match.entry_a : match.entry_b;
+  await write(
+    `UPDATE matches SET score_a = ?, score_b = ?, status = 'finished', winner_entry_id = ?,
+            result_entered_by = ?, pending_score_a = NULL, pending_score_b = NULL, pending_side = NULL,
+            pending_by = NULL, pending_at = NULL, updated_at = ?
+      WHERE id = ?`,
+    [scoreA, scoreB, winner, viewer.id, Date.now(), matchId],
+  );
+
+  await log(viewer, "match.score", "match", matchId, matchId, `Score ${scoreA} – ${scoreB}`);
+  revalidatePath(`/organisation/tournois/${tournamentId}`);
+  revalidatePath("/organisation");
+  redirect(`/organisation/tournois/${tournamentId}?score=ok`);
+}
+
+export async function startMatch(formData: FormData): Promise<void> {
+  const viewer = await staff();
+  const matchId = cleanText(formData.get("matchId"), 80);
+  const tournamentId = cleanText(formData.get("tournamentId"), 80);
+  await staffTournament(tournamentId, viewer);
+  const court = clampInt(formData.get("court"), 0, 24, 0);
+
+  await write(
+    "UPDATE matches SET status = 'running', court = ?, started_at = ?, updated_at = ? WHERE id = ? AND tournament_id = ?",
+    [court > 0 ? court : null, Date.now(), Date.now(), matchId, tournamentId],
+  );
+  revalidatePath("/organisation");
+  revalidatePath(`/organisation/tournois/${tournamentId}`);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                Inscriptions                                */
+/* -------------------------------------------------------------------------- */
+
+export async function decideRegistration(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const tournamentId = String(formData.get("tournamentId") ?? "");
+  const registrationId = String(formData.get("registrationId") ?? "");
+  const decision = String(formData.get("decision") ?? "");
+  const tournament = await assertTournament(tournamentId, viewer);
+  if (!["confirmed", "waitlist", "cancelled"].includes(decision)) {
+    redirect(`/organisation/tournois/${tournamentId}`);
+  }
+
+  const registration = await row<{ user_id: string; player_name: string }>(
+    "SELECT user_id, player_name FROM registrations WHERE id = ? AND tournament_id = ?",
+    [registrationId, tournamentId],
+  );
+  if (!registration) redirect(`/organisation/tournois/${tournamentId}`);
+
+  await write(
+    "UPDATE registrations SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
+    [decision, viewer.id, Date.now(), registrationId],
+  );
+  await write(
+    `INSERT INTO notifications (id, user_id, kind, title, body, tournament_id, tournament_name, created_at)
+     VALUES (?, ?, 'registration', ?, ?, ?, ?, ?)`,
+    [
+      id("ntf"),
+      registration.user_id,
+      decision === "confirmed" ? "Inscription confirmée" : decision === "waitlist" ? "Inscription en liste d'attente" : "Inscription annulée",
+      decision === "confirmed"
+        ? `Votre inscription à ${tournament.name} est confirmée.`
+        : decision === "waitlist"
+          ? `Le tournoi ${tournament.name} est complet : vous êtes en liste d'attente.`
+          : `Votre inscription à ${tournament.name} a été annulée par l'organisation.`,
+      tournamentId,
+      tournament.name,
+      Date.now(),
+    ],
+  );
+
+  revalidatePath(`/organisation/tournois/${tournamentId}`);
+  redirect(`/organisation/tournois/${tournamentId}?inscription=${decision}`);
+}
+
+export async function addRegistrationByAdmin(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const tournamentId = String(formData.get("tournamentId") ?? "");
+  const userId = String(formData.get("userId") ?? "");
+  const tournament = await assertTournament(tournamentId, viewer);
+  if (!userId) redirect(`/organisation/tournois/${tournamentId}`);
+
+  const player = await row<{ id: string; name: string }>("SELECT id, name FROM users WHERE id = ?", [userId]);
+  if (!player) redirect(`/organisation/tournois/${tournamentId}?erreur=joueur`);
+
+  const existing = await row<{ id: string }>(
+    "SELECT id FROM registrations WHERE tournament_id = ? AND user_id = ? AND status <> 'cancelled'",
+    [tournamentId, userId],
+  );
+  if (existing) redirect(`/organisation/tournois/${tournamentId}?erreur=deja`);
+
+  await write(
+    `INSERT INTO registrations (id, tournament_id, user_id, player_name, status, registered_by, created_at)
+     VALUES (?, ?, ?, ?, 'confirmed', ?, ?)`,
+    [id("reg"), tournamentId, userId, player.name, viewer.id, Date.now()],
+  );
+  await log(viewer, "registration.admin", "tournament", tournamentId, tournament.name, `Inscription de ${player.name}`);
+  revalidatePath(`/organisation/tournois/${tournamentId}`);
+  redirect(`/organisation/tournois/${tournamentId}?inscription=ajoutee`);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                   Comptes                                  */
+/* -------------------------------------------------------------------------- */
+
+export async function createPlayer(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const name = cleanText(formData.get("name"), 80);
+  const email = cleanText(formData.get("email"), 254).toLowerCase();
+  const role = String(formData.get("role") ?? "player");
+  const password = String(formData.get("password") ?? "").slice(0, 256);
+
+  if (name.length < 2 || !email.includes("@") || password.length < 10) {
+    redirect("/organisation/joueurs?erreur=champs");
+  }
+  if (!["player", "referee", "organizer"].includes(role)) redirect("/organisation/joueurs?erreur=role");
+  if (viewer.role !== "admin" && role !== "player" && role !== "referee") {
+    redirect("/organisation/joueurs?erreur=droits");
+  }
+
+  const emailIndex = await blindIndex(email);
+  const existing = await row<{ id: string }>("SELECT id FROM users WHERE email_index = ?", [emailIndex]);
+  if (existing) redirect("/organisation/joueurs?erreur=existe");
+
+  const userId = id("usr");
+  const now = Date.now();
+  await write(
+    `INSERT INTO users (id, email, email_index, name, club_id, role, must_change_password, created_at, last_seen_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+    [userId, await encryptField(email), emailIndex, name, viewer.clubId, role, now, now],
+  );
+  await setPassword(userId, email, password);
+  await log(viewer, "user.create", "user", userId, name, `Création du compte ${name} (${role})`);
+
+  revalidatePath("/organisation/joueurs");
+  redirect(`/organisation/joueurs?cree=${encodeURIComponent(name)}`);
+}
+
+export async function updatePlayerRole(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const userId = String(formData.get("userId") ?? "");
+  const role = String(formData.get("role") ?? "");
+  if (!["player", "referee", "organizer", "admin"].includes(role)) redirect("/organisation/joueurs?erreur=role");
+  if (viewer.role !== "admin" && role !== "player" && role !== "referee") {
+    redirect("/organisation/joueurs?erreur=droits");
+  }
+  if (userId === viewer.id) redirect("/organisation/joueurs?erreur=soi");
+
+  const target = await row<{ name: string }>("SELECT name FROM users WHERE id = ?", [userId]);
+  if (!target) redirect("/organisation/joueurs?erreur=introuvable");
+
+  await write("UPDATE users SET role = ? WHERE id = ?", [role, userId]);
+  await log(viewer, "user.role", "user", userId, target.name, `Rôle modifié en ${role}`);
+  revalidatePath("/organisation/joueurs");
+  redirect("/organisation/joueurs?role=ok");
+}
+
+export async function resetPlayerPassword(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const userId = String(formData.get("userId") ?? "");
+  const password = String(formData.get("password") ?? "").slice(0, 256);
+  if (password.length < 10) redirect("/organisation/joueurs?erreur=motdepasse");
+
+  const target = await row<{ name: string; email: string; role: string }>(
+    "SELECT name, email, role FROM users WHERE id = ?",
+    [userId],
+  );
+  if (!target) redirect("/organisation/joueurs?erreur=introuvable");
+  if (viewer.role !== "admin" && (target.role === "admin" || target.role === "organizer")) {
+    redirect("/organisation/joueurs?erreur=droits");
+  }
+
+  const targetEmail = await decryptField(target.email);
+  if (!targetEmail) redirect("/organisation/joueurs?erreur=introuvable");
+  await setPassword(userId, targetEmail, password);
+  await write("UPDATE users SET must_change_password = 1 WHERE id = ?", [userId]);
+  await log(viewer, "user.password", "user", userId, target.name, "Mot de passe provisoire réinitialisé");
+  revalidatePath("/organisation/joueurs");
+  redirect("/organisation/joueurs?motdepasse=ok");
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                  Gymnases                                  */
+/* -------------------------------------------------------------------------- */
+
+export async function createVenue(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const name = cleanText(formData.get("name"), 120);
+  if (name.length < 2) redirect("/organisation/gymnases?erreur=nom");
+
+  await write(
+    `INSERT INTO venues (id, name, address, city, postal_code, phone, email, is_active, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+    [
+      id("ven"),
+      name,
+      cleanText(formData.get("address"), 200) || null,
+      cleanText(formData.get("city"), 80) || null,
+      cleanText(formData.get("postalCode"), 16) || null,
+      await encryptField(cleanText(formData.get("phone"), 40) || null),
+      await encryptField(cleanText(formData.get("email"), 254) || null),
+      viewer.id,
+      Date.now(),
+    ],
+  );
+  revalidatePath("/organisation/gymnases");
+  redirect("/organisation/gymnases?cree=ok");
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                  Annonces                                  */
+/* -------------------------------------------------------------------------- */
+
+export async function createAnnouncement(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const tournamentId = String(formData.get("tournamentId") ?? "");
+  const title = cleanText(formData.get("title"), 120);
+  const body = cleanText(formData.get("body"), 4000);
+  const tournament = await assertTournament(tournamentId, viewer);
+  if (title.length < 2 || body.length < 2) redirect(`/organisation/tournois/${tournamentId}?erreur=annonce`);
+
+  const recipientRows = await rows<{ user_id: string; email: string | null }>(
+    `SELECT DISTINCT r.user_id, u.email
+       FROM registrations r JOIN users u ON u.id = r.user_id
+      WHERE r.tournament_id = ? AND r.status = 'confirmed'`,
+    [tournamentId],
+  );
+  const recipients = await Promise.all(
+    recipientRows.map(async (recipient) => ({
+      user_id: recipient.user_id,
+      email: await decryptField(recipient.email),
+    })),
+  );
+
+  const announcementId = id("ann");
+  const now = Date.now();
+  const db = getDb();
+  const statements = [
+    db
+      .prepare(
+        `INSERT INTO announcements (id, tournament_id, tournament_name, title, body, created_by, created_by_name,
+                                    created_at, recipient_count, email_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(announcementId, tournamentId, tournament.name, title, body, viewer.id, viewer.name, now, recipients.length, "pending"),
+  ];
+
+  for (const recipient of recipients) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO notifications (id, user_id, kind, title, body, tournament_id, tournament_name,
+                                      announcement_id, author_name, created_at)
+           VALUES (?, ?, 'announcement', ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(id("ntf"), recipient.user_id, title, body, tournamentId, tournament.name, announcementId, viewer.name, now),
+    );
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO email_outbox (id, to_email, subject, body, status, created_at, announcement_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          id("mail"),
+          await encryptField(recipient.email),
+          `${tournament.name} — ${title}`,
+          body,
+          "pending",
+          now,
+          announcementId,
+        ),
+    );
+  }
+
+  await db.batch(statements);
+  await log(viewer, "announcement.create", "tournament", tournamentId, tournament.name, `Annonce « ${title} »`);
+  revalidatePath(`/organisation/tournois/${tournamentId}`);
+  redirect(`/organisation/tournois/${tournamentId}?annonce=ok`);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                  Réglages                                  */
+/* -------------------------------------------------------------------------- */
+
+export async function updateClubSettings(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const clubName = String(formData.get("clubName") ?? "").trim();
+  if (clubName.length < 2) redirect("/organisation/reglages?erreur=nom");
+  if (viewer.role !== "admin") redirect("/organisation/reglages?erreur=droits");
+
+  await write(
+    `INSERT INTO app_settings (key, value, updated_by, updated_at) VALUES ('club_name', ?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+    [JSON.stringify(clubName), viewer.id, Date.now()],
+  );
+  revalidatePath("/organisation/reglages");
+  redirect("/organisation/reglages?enregistre=ok");
+}
+
+export async function retryEmailOutbox(): Promise<void> {
+  const viewer = await manager();
+  const pending = await row<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM email_outbox WHERE status IN ('pending', 'failed')",
+  );
+  await write(
+    "UPDATE email_outbox SET status = 'skipped', last_error = ? WHERE status IN ('pending', 'failed')",
+    [process.env.BREVO_API_KEY ? "Envoi non déclenché" : "Aucune clé Brevo configurée"],
+  );
+  await log(
+    viewer,
+    "email.retry",
+    "system",
+    "outbox",
+    "File e-mail",
+    `${pending?.total ?? 0} message(s) traités sans envoi`,
+  );
+  revalidatePath("/organisation/reglages");
+  redirect("/organisation/reglages?outbox=ok");
+}

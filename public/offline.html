@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CBAB Tournois — hors-ligne</title>
+    <style>
+      :root { color-scheme: light; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #f7f8fb;
+        color: #14161c;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+        padding: 24px;
+        text-align: center;
+      }
+      .mark {
+        width: 52px; height: 52px; border-radius: 14px; background: #2b4ad4; color: #fff;
+        display: grid; place-items: center; font-weight: 700; margin: 0 auto 18px;
+      }
+      h1 { font-size: 19px; margin: 0 0 6px; }
+      p { color: #6b7280; font-size: 14px; margin: 0 0 18px; max-width: 320px; }
+      button {
+        height: 44px; padding: 0 18px; border: 0; border-radius: 10px; cursor: pointer;
+        background: #2b4ad4; color: #fff; font-size: 14.5px; font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark">CB</div>
+      <h1>Pas de réseau</h1>
+      <p>Les scores et les inscriptions ont besoin d'une connexion. Réessayez dès que le réseau revient.</p>
+      <button type="button" onclick="location.reload()">Réessayer</button>
+    </main>
+  </body>
+</html>

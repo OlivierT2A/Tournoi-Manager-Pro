@@ -1,0 +1,158 @@
+import { Badge, Card, Field, Notice, PageHeader, SectionTitle } from "@/components/ui";
+import { requireStaff } from "@/lib/auth";
+import { rows } from "@/lib/db";
+import { decryptField } from "@/lib/crypto";
+import { ROLE_LABELS } from "@/domain/types";
+import { createPlayer, resetPlayerPassword, updatePlayerRole } from "@/app/actions/organisation";
+
+const MESSAGES: Record<string, string> = {
+  ok: "Compte mis à jour.",
+};
+
+const ERRORS: Record<string, string> = {
+  champs: "Nom, e-mail valide et mot de passe d'au moins 10 caractères sont nécessaires.",
+  existe: "Un compte utilise déjà cet e-mail.",
+  droits: "Vous ne pouvez pas attribuer ce rôle.",
+  soi: "Vous ne pouvez pas modifier votre propre rôle.",
+  introuvable: "Compte introuvable.",
+  motdepasse: "Le mot de passe doit contenir au moins 10 caractères.",
+  role: "Rôle inconnu.",
+};
+
+export default async function JoueursPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
+  const viewer = await requireStaff();
+  const query = await searchParams;
+
+  const playerRows = await rows<{
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    level: string | null;
+    must_change_password: number;
+    club_name: string | null;
+  }>(
+    `SELECT u.id, u.name, u.email, u.role, u.level, u.must_change_password, c.name AS club_name
+       FROM users u LEFT JOIN clubs c ON c.id = u.club_id
+      WHERE u.deleted_at IS NULL
+      ORDER BY u.role, u.name`,
+  );
+  const players = await Promise.all(
+    playerRows.map(async (player) => ({ ...player, email: (await decryptField(player.email)) ?? "—" })),
+  );
+
+  const message = query.cree ? `Compte créé pour ${query.cree}.` : Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
+  const error = Object.entries(ERRORS).find(([key]) => query[key])?.[1];
+
+  return (
+    <div>
+      <PageHeader title="Joueurs" subtitle={`${players.length} compte${players.length > 1 ? "s" : ""} · tous ont un moyen de connexion`} />
+
+      {message ? (
+        <div className="mt-4">
+          <Notice tone="info">{message}</Notice>
+        </div>
+      ) : null}
+      {error ? (
+        <div className="mt-4">
+          <Notice>{error}</Notice>
+        </div>
+      ) : null}
+
+      <SectionTitle>Comptes</SectionTitle>
+      <Card>
+        <div>
+          {players.map((player) => (
+            <div key={player.id} className="list-row flex-wrap">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[14.5px] font-semibold">
+                  {player.name}
+                  {player.id === viewer.id ? <span className="ml-2 text-xs font-normal text-muted">(vous)</span> : null}
+                </div>
+                <div className="mt-0.5 truncate text-[13px] text-muted">
+                  {player.email}
+                  {player.club_name ? ` · ${player.club_name}` : ""}
+                  {player.level ? ` · ${player.level}` : ""}
+                </div>
+              </div>
+
+              {player.must_change_password === 1 ? <Badge tone="warn">À activer</Badge> : null}
+
+              <form action={updatePlayerRole} className="flex items-center gap-1.5">
+                <input type="hidden" name="userId" value={player.id} />
+                <select className="select h-9 w-[150px] text-[13px]" name="role" defaultValue={player.role}>
+                  {(Object.keys(ROLE_LABELS) as Array<keyof typeof ROLE_LABELS>).map((role) => (
+                    <option key={role} value={role}>
+                      {ROLE_LABELS[role]}
+                    </option>
+                  ))}
+                </select>
+                <button type="submit" className="btn-quiet">
+                  Appliquer
+                </button>
+              </form>
+
+              <details className="w-full">
+                <summary className="cursor-pointer text-[13px] font-semibold text-accent-dark">
+                  Mot de passe provisoire
+                </summary>
+                <form action={resetPlayerPassword} className="mt-2 flex flex-wrap items-end gap-2">
+                  <input type="hidden" name="userId" value={player.id} />
+                  <input
+                    className="input max-w-[240px]"
+                    name="password"
+                    type="text"
+                    minLength={10}
+                    required
+                    placeholder="Mot de passe provisoire"
+                  />
+                  <button type="submit" className="btn-ghost">
+                    Réinitialiser
+                  </button>
+                  <span className="text-xs text-muted">La personne devra le changer à sa prochaine connexion.</span>
+                </form>
+              </details>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <SectionTitle>Ajouter un compte</SectionTitle>
+      <Card className="p-5">
+        <p className="text-[13px] text-muted">
+          Pour une personne qui n'utilise ni Google ni Apple : créez le compte, remettez-lui le mot de passe provisoire,
+          il le changera à la première connexion.
+        </p>
+        <form action={createPlayer} className="mt-4 grid gap-3.5 md:grid-cols-2">
+          <Field label="Nom affiché">
+            <input className="input" name="name" required minLength={2} />
+          </Field>
+          <Field label="E-mail">
+            <input className="input" name="email" type="email" required />
+          </Field>
+          <Field label="Rôle">
+            <select className="select" name="role" defaultValue="player">
+              {(["player", "referee", "organizer"] as const).map((role) => (
+                <option key={role} value={role}>
+                  {ROLE_LABELS[role]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Mot de passe provisoire" hint="10 caractères minimum.">
+            <input className="input" name="password" type="text" required minLength={10} />
+          </Field>
+          <div className="flex justify-end md:col-span-2">
+            <button type="submit" className="btn-primary">
+              Créer le compte
+            </button>
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+}

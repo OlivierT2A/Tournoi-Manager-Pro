@@ -1,0 +1,1010 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CBAB Tournois — maquette d'interface</title>
+<style>
+  :root{
+    --blue:#2b4ad4; --blue-dark:#1f37a8; --blue-soft:#eef1fd;
+    --ink:#14161c; --muted:#6b7280; --line:#e6e8ef; --line-soft:#f0f1f6;
+    --bg:#f7f8fb; --card:#ffffff;
+    --ok:#0f7b5f; --ok-soft:#e8f5f0; --warn:#b45309; --warn-soft:#fdf3e7;
+    --danger:#b42318;
+    --r:14px; --r-sm:10px;
+    --shadow:0 1px 2px rgba(16,24,40,.04), 0 8px 24px -12px rgba(16,24,40,.12);
+    --sidebar:248px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    font-size:15px; line-height:1.5; -webkit-font-smoothing:antialiased;
+  }
+  h1,h2,h3,p{margin:0}
+  button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+  a{color:inherit;text-decoration:none}
+  svg{display:block}
+
+  /* ---------- structure ---------- */
+  .app{display:flex;min-height:100vh}
+  .sidebar{
+    width:var(--sidebar);flex:0 0 var(--sidebar);
+    background:var(--card);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;
+    position:sticky;top:0;height:100vh;padding:20px 14px;
+  }
+  .brand{display:flex;align-items:center;gap:10px;padding:6px 8px 22px}
+  .brand-mark{
+    width:34px;height:34px;border-radius:10px;background:var(--blue);color:#fff;
+    display:grid;place-items:center;font-weight:700;font-size:13px;letter-spacing:.02em;
+  }
+  .brand-name{font-weight:650;letter-spacing:-.01em}
+  .brand-sub{font-size:12px;color:var(--muted);margin-top:1px}
+
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .nav-label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:16px 10px 6px}
+  .nav-item{
+    display:flex;align-items:center;gap:11px;height:42px;padding:0 10px;border-radius:var(--r-sm);
+    color:#3b3f4a;font-size:14.5px;width:100%;text-align:left;
+  }
+  .nav-item:hover{background:var(--bg)}
+  .nav-item[aria-current="true"]{background:var(--blue-soft);color:var(--blue-dark);font-weight:600}
+  .nav-item[aria-current="true"] .ico{color:var(--blue)}
+  .ico{width:18px;height:18px;color:#8a90a0;flex:0 0 18px}
+  .nav-spacer{flex:1}
+
+  .switch{
+    display:flex;align-items:center;gap:10px;width:100%;height:46px;padding:0 12px;
+    border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card);
+    font-size:14px;font-weight:600;color:var(--blue-dark);
+  }
+  .switch:hover{border-color:#ccd3f5;background:#fbfcff}
+  .switch-note{font-size:12px;color:var(--muted);padding:8px 12px 0;line-height:1.35}
+
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{
+    height:64px;display:flex;align-items:center;gap:14px;padding:0 28px;
+    border-bottom:1px solid var(--line);background:rgba(247,248,251,.86);
+    backdrop-filter:saturate(120%) blur(8px);position:sticky;top:0;z-index:20;
+  }
+  .eyebrow{font-size:12px;color:var(--muted)}
+  .topbar h1{font-size:17px;font-weight:650;letter-spacing:-.01em;line-height:1.2}
+  .topbar .spacer{flex:1}
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;
+    background:#fff;border:1px solid var(--line);font-size:12.5px;color:var(--muted);
+  }
+  .chip .dot{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+  .avatar{
+    width:36px;height:36px;border-radius:50%;background:var(--blue-soft);color:var(--blue-dark);
+    display:grid;place-items:center;font-weight:650;font-size:13px;
+  }
+  .who{display:none}
+
+  .content{padding:32px 28px 96px;width:100%;max-width:1040px;margin:0 auto}
+
+  /* ---------- typographie ---------- */
+  .page-title{font-size:22px;font-weight:650;letter-spacing:-.02em}
+  .page-sub{color:var(--muted);margin-top:6px;font-size:14px}
+  .section-title{font-size:13px;font-weight:650;color:#41454f;margin:32px 0 12px;letter-spacing:.01em}
+  .muted{color:var(--muted)}
+  .small{font-size:13px}
+  .tiny{font-size:12px}
+
+  /* ---------- blocs ---------- */
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+  .pad{padding:20px}
+  .stack{display:flex;flex-direction:column;gap:16px}
+  .stack-sm{display:flex;flex-direction:column;gap:10px}
+  .row{display:flex;align-items:center;gap:12px}
+  .row-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+  .grid{display:grid;gap:14px}
+  .grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    height:44px;padding:0 18px;border-radius:var(--r-sm);font-weight:600;font-size:14.5px;
+    white-space:nowrap;transition:background .15s,border-color .15s;
+  }
+  .btn-primary{background:var(--blue);color:#fff}
+  .btn-primary:hover{background:var(--blue-dark)}
+  .btn-ghost{background:#fff;border:1px solid var(--line);color:#31353f}
+  .btn-ghost:hover{border-color:#d3d7e2}
+  .btn-quiet{height:36px;padding:0 12px;font-size:13.5px;font-weight:600;color:var(--blue-dark);border-radius:8px}
+  .btn-quiet:hover{background:var(--blue-soft)}
+  .btn-block{width:100%}
+
+  .hero{overflow:hidden}
+  .hero-top{background:linear-gradient(135deg,#2b4ad4,#4360e6);color:#fff;padding:22px 22px 20px}
+  .hero-top .kicker{font-size:12px;opacity:.85;letter-spacing:.02em}
+  .hero-top h2{font-size:21px;font-weight:650;margin-top:6px;letter-spacing:-.01em}
+  .hero-meta{display:flex;flex-wrap:wrap;gap:14px;margin-top:14px;font-size:13.5px;opacity:.94}
+  .hero-body{padding:18px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+  .kv{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--line-soft)}
+  .kv:last-child{border-bottom:0}
+  .kv dt{color:var(--muted);font-size:13.5px}
+  .kv dd{margin:0;font-weight:550;font-size:14px}
+
+  .stat{padding:16px 18px}
+  .stat-value{font-size:24px;font-weight:650;letter-spacing:-.02em;margin-top:6px}
+  .stat-label{font-size:13px;color:var(--muted)}
+  .stat-note{font-size:12.5px;color:var(--muted);margin-top:4px}
+
+  .badge{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--bg);color:#4b5160;border:1px solid var(--line)}
+  .badge-ok{background:var(--ok-soft);color:var(--ok);border-color:#cfe9df}
+  .badge-warn{background:var(--warn-soft);color:var(--warn);border-color:#f2e0c9}
+  .badge-blue{background:var(--blue-soft);color:var(--blue-dark);border-color:#dbe1fb}
+
+  .list{display:flex;flex-direction:column}
+  .list-row{display:flex;align-items:center;gap:14px;padding:15px 20px;border-bottom:1px solid var(--line-soft);min-height:64px}
+  .list-row:last-child{border-bottom:0}
+  .list-row:hover{background:#fcfcfe}
+  .list-main{flex:1;min-width:0}
+  .list-title{font-weight:600;font-size:14.5px;letter-spacing:-.005em}
+  .list-sub{font-size:13px;color:var(--muted);margin-top:2px}
+  .list-aside{display:flex;align-items:center;gap:10px}
+
+  .empty{padding:28px 20px;text-align:center;color:var(--muted);font-size:14px}
+
+  .filters{display:flex;gap:8px;flex-wrap:wrap}
+  .filter{height:34px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13.5px;color:#41454f}
+  .filter[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:600}
+
+  .court{padding:16px 18px}
+  .court-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .court-no{font-size:12px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+  .court-teams{font-weight:600;font-size:14.5px;line-height:1.35}
+  .court-score{font-size:13px;color:var(--muted);margin-top:4px}
+  .court-free{display:grid;place-items:center;min-height:112px;color:var(--muted);font-size:13.5px;border:1px dashed var(--line);border-radius:12px;background:#fcfcfe}
+
+  .tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:22px}
+  .tab{height:42px;padding:0 14px;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab[aria-selected="true"]{color:var(--ink);font-weight:600;border-bottom-color:var(--blue)}
+
+  .field{display:flex;flex-direction:column;gap:7px}
+  .field label{font-size:13px;color:#41454f;font-weight:550}
+  .input{height:42px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 12px;font-size:14px;color:var(--ink);width:100%}
+  .input::placeholder{color:#9aa0ae}
+
+  details.advanced{border-top:1px solid var(--line-soft);margin-top:18px;padding-top:14px}
+  details.advanced summary{cursor:pointer;font-size:13.5px;font-weight:600;color:#41454f;list-style:none;display:flex;align-items:center;gap:8px}
+  details.advanced summary::-webkit-details-marker{display:none}
+  details.advanced summary::before{content:"+";width:18px;height:18px;border-radius:6px;background:var(--bg);display:grid;place-items:center;font-weight:650;color:var(--muted)}
+  details.advanced[open] summary::before{content:"−"}
+  details.advanced .adv-body{margin-top:14px;display:grid;gap:14px}
+
+  .notice{display:flex;gap:12px;padding:14px 16px;border-radius:12px;background:var(--warn-soft);border:1px solid #f2e0c9;color:#7a4409;font-size:13.5px}
+  .notice .ico{color:var(--warn);margin-top:1px}
+
+  /* ---------- footer espace ---------- */
+  .space-foot{padding:10px 0 0;margin-top:auto}
+  .tag-role{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);padding:8px 10px 0}
+
+  /* ---------- barre mobile ---------- */
+  .tabbar{display:none}
+
+  @media (max-width:900px){
+    .sidebar{display:none}
+    .content{padding:20px 16px 104px;max-width:640px}
+    .topbar{padding:0 16px;height:58px;gap:10px}
+    .topbar h1{font-size:16px}
+    .eyebrow{display:none}
+    .chip{display:none}
+    .tabbar{
+      display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;
+      background:rgba(255,255,255,.96);backdrop-filter:blur(10px);
+      border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));
+    }
+    .tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px;font-size:11px;color:var(--muted);border-radius:8px}
+    .tabbar button[aria-current="true"]{color:var(--blue);font-weight:650}
+    .grid-3{grid-template-columns:1fr}
+    .grid-2{grid-template-columns:1fr}
+    .list-row{padding:14px 16px;gap:10px;flex-wrap:wrap}
+    .list-aside{width:100%;justify-content:flex-end}
+    .hero-body{padding:16px 18px}
+    .btn{height:46px}
+  }
+  @media (min-width:901px){
+    .who{display:block}
+    .mobile-only{display:none}
+  }
+
+  /* ---------- feuille de score ---------- */
+  .sheet-backdrop{
+    position:fixed;inset:0;background:rgba(15,18,26,.36);z-index:40;
+    display:flex;align-items:flex-end;justify-content:center;padding:0;
+  }
+  .sheet{
+    background:#fff;width:100%;max-width:460px;border-radius:18px 18px 0 0;padding:22px 20px 26px;
+    box-shadow:0 -12px 40px rgba(16,24,40,.18);
+  }
+  .sheet h3{font-size:17px;font-weight:650}
+  .scorerow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 0;border-bottom:1px solid var(--line-soft)}
+  .stepper{display:flex;align-items:center;gap:12px}
+  .step{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:20px;font-weight:600;display:grid;place-items:center}
+  .step:active{background:var(--bg)}
+  .score{font-size:26px;font-weight:650;min-width:34px;text-align:center;font-variant-numeric:tabular-nums}
+  @media (min-width:901px){
+    .sheet-backdrop{align-items:center}
+    .sheet{border-radius:18px;max-width:420px}
+  }
+</style>
+</head>
+<body data-space="player" data-screen="accueil">
+
+<div class="app">
+  <!-- ============ NAVIGATION ============ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">CB</div>
+      <div>
+        <div class="brand-name">CBAB Tournois</div>
+        <div class="brand-sub" id="brand-sub">Espace joueur</div>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav-player">
+      <button class="nav-item" data-go="player:accueil" aria-current="true">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+        Accueil
+      </button>
+      <button class="nav-item" data-go="player:tournois">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 4h8v3a4 4 0 0 1-8 0Z"/><path d="M8 5H5v2a3 3 0 0 0 3 3M16 5h3v2a3 3 0 0 1-3 3"/><path d="M12 11v6M9 21h6M12 17v4"/></svg>
+        Tournois
+      </button>
+      <button class="nav-item" data-go="player:notifications">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5h-15S6 13 6 9Z"/><path d="M10 18.5a2 2 0 0 0 4 0"/></svg>
+        Notifications
+      </button>
+      <button class="nav-item" data-go="player:profil">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>
+        Profil
+      </button>
+    </nav>
+
+    <nav class="nav" id="nav-admin" hidden>
+      <div class="nav-label">Organisation</div>
+      <button class="nav-item" data-go="admin:aujourdhui">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg>
+        Aujourd'hui
+      </button>
+      <button class="nav-item" data-go="admin:tournois">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 4h8v3a4 4 0 0 1-8 0Z"/><path d="M8 5H5v2a3 3 0 0 0 3 3M16 5h3v2a3 3 0 0 1-3 3"/><path d="M12 11v6M9 21h6"/></svg>
+        Tournois
+      </button>
+      <button class="nav-item" data-go="admin:joueurs">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0"/><path d="M16.5 6.5a3 3 0 0 1 0 5.6M17 19.5a5.5 5.5 0 0 0-1.2-3.4"/></svg>
+        Joueurs
+      </button>
+      <button class="nav-item" data-go="admin:gymnases">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V9.5L12 4l8 5.5V20"/><path d="M9.5 20v-5h5v5"/></svg>
+        Gymnases
+      </button>
+      <button class="nav-item" data-go="admin:reglages">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 14a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V20a2 2 0 0 1-4 0v-.2A1.6 1.6 0 0 0 7.5 18.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.6 12H3a2 2 0 0 1 0-4h.2A1.6 1.6 0 0 0 4.7 5.4l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 10 1.6V1a2 2 0 0 1 4 0v.2a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 0 1 0 4h-.2a1.6 1.6 0 0 0-1.4 1.2Z"/></svg>
+        Réglages
+      </button>
+    </nav>
+
+    <div class="nav-spacer"></div>
+
+    <div class="space-foot" id="space-foot-player">
+      <button class="switch" data-space-switch>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 4.5 6v5.5c0 4.4 3.1 7.7 7.5 9.5 4.4-1.8 7.5-5.1 7.5-9.5V6L12 3Z"/></svg>
+        Organisation
+      </button>
+      <div class="switch-note">Vous êtes administrateur. Vos écrans de joueur restent ici.</div>
+    </div>
+
+    <div class="space-foot" id="space-foot-admin" hidden>
+      <button class="switch" data-space-switch>
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>
+        Mon espace joueur
+      </button>
+      <div class="tag-role">Méhdi Bensalem · Administrateur</div>
+    </div>
+  </aside>
+
+  <!-- ============ CONTENU ============ -->
+  <div class="main">
+    <header class="topbar">
+      <div class="who">
+        <div class="eyebrow" id="top-eyebrow">Espace joueur</div>
+        <h1 id="top-title">Accueil</h1>
+      </div>
+      <div class="spacer"></div>
+      <span class="chip"><span class="dot"></span> Maquette · données d'exemple</span>
+      <div class="avatar">MB</div>
+    </header>
+
+    <main class="content">
+
+      <!-- ---------------- JOUEUR : ACCUEIL ---------------- -->
+      <section data-space="player" data-screen="accueil">
+        <div class="row-top">
+          <div>
+            <div class="page-title">Bonjour Méhdi</div>
+            <div class="page-sub">Samedi 12 décembre · 1 tournoi à venir</div>
+          </div>
+        </div>
+
+        <div class="section-title">Votre prochain tournoi</div>
+        <div class="card hero">
+          <div class="hero-top">
+            <div class="kicker">Samedi 12 décembre · 9 h – 18 h</div>
+            <h2>Tournoi de Noël</h2>
+            <div class="hero-meta">
+              <span>Gymnase des Lilas</span>
+              <span>Double mixte</span>
+              <span>32 inscrits</span>
+            </div>
+          </div>
+          <div class="hero-body">
+            <div>
+              <div class="list-title">Vous êtes inscrit · Poule B</div>
+              <div class="list-sub">Premier match à 10 h 20, terrain 2</div>
+            </div>
+            <button class="btn btn-ghost" data-go="player:tournois">Voir le tournoi</button>
+          </div>
+        </div>
+
+        <div class="section-title">Votre journée</div>
+        <div class="grid grid-2">
+          <div class="card pad">
+            <div class="stat-label">Prochain match</div>
+            <div style="font-weight:600;margin-top:8px">Karim &amp; Sonia</div>
+            <div class="list-sub">Poule B · terrain 2 · 10 h 20</div>
+            <button class="btn-quiet" style="margin-top:10px;padding-left:0">Voir la poule</button>
+          </div>
+          <div class="card pad">
+            <div class="grid grid-2" style="gap:18px">
+              <div>
+                <div class="stat-label">Tournois joués</div>
+                <div class="stat-value">7</div>
+              </div>
+              <div>
+                <div class="stat-label">Matchs gagnés</div>
+                <div class="stat-value">12<span class="muted" style="font-size:15px;font-weight:500"> / 19</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-title">Dernières nouvelles</div>
+        <div class="card">
+          <div class="list">
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Les tableaux sont publiés</div>
+                <div class="list-sub">Tournoi de Noël · il y a 2 h</div>
+              </div>
+              <div class="list-aside"><span class="badge badge-blue">Nouveau</span></div>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Votre inscription est confirmée</div>
+                <div class="list-sub">Tournoi de Noël · hier</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- JOUEUR : TOURNOIS ---------------- -->
+      <section data-space="player" data-screen="tournois" hidden>
+        <div class="row-top">
+          <div>
+            <div class="page-title">Tournois</div>
+            <div class="page-sub">Trois tournois ouverts aux inscriptions</div>
+          </div>
+        </div>
+
+        <div class="filters" style="margin-top:20px">
+          <button class="filter" aria-pressed="true">À venir</button>
+          <button class="filter" aria-pressed="false">Mes inscriptions</button>
+          <button class="filter" aria-pressed="false">Passés</button>
+        </div>
+
+        <div class="stack" style="margin-top:20px">
+          <div class="card pad">
+            <div class="row-top">
+              <div>
+                <div class="list-title" style="font-size:16px">Tournoi de Noël</div>
+                <div class="list-sub">Samedi 12 décembre · Gymnase des Lilas</div>
+              </div>
+              <span class="badge badge-ok">Inscrit</span>
+            </div>
+            <div class="row" style="margin-top:14px;gap:18px;flex-wrap:wrap">
+              <span class="small muted">Double mixte</span>
+              <span class="small muted">32 / 40 places</span>
+              <span class="small muted">5 terrains</span>
+            </div>
+            <div class="row" style="margin-top:16px;justify-content:flex-end">
+              <button class="btn btn-ghost">Voir le tournoi</button>
+            </div>
+          </div>
+
+          <div class="card pad">
+            <div class="row-top">
+              <div>
+                <div class="list-title" style="font-size:16px">Open de printemps</div>
+                <div class="list-sub">Samedi 21 mars · Gymnase Jean-Moulin</div>
+              </div>
+              <span class="badge">Ouvert</span>
+            </div>
+            <div class="row" style="margin-top:14px;gap:18px;flex-wrap:wrap">
+              <span class="small muted">Simple homme</span>
+              <span class="small muted">11 / 32 places</span>
+            </div>
+            <div class="row" style="margin-top:16px;justify-content:flex-end">
+              <button class="btn btn-primary">S'inscrire</button>
+            </div>
+          </div>
+
+          <div class="card pad">
+            <div class="row-top">
+              <div>
+                <div class="list-title" style="font-size:16px">Challenge interclubs</div>
+                <div class="list-sub">Dimanche 8 février · Gymnase des Lilas</div>
+              </div>
+              <span class="badge">Ouvert</span>
+            </div>
+            <div class="row" style="margin-top:14px;gap:18px;flex-wrap:wrap">
+              <span class="small muted">Par équipes</span>
+              <span class="small muted">4 équipes inscrites</span>
+            </div>
+            <div class="row" style="margin-top:16px;justify-content:flex-end">
+              <button class="btn btn-primary">S'inscrire</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- JOUEUR : NOTIFICATIONS ---------------- -->
+      <section data-space="player" data-screen="notifications" hidden>
+        <div class="row-top">
+          <div>
+            <div class="page-title">Notifications</div>
+            <div class="page-sub">Deux messages non lus</div>
+          </div>
+          <button class="btn-quiet">Tout marquer comme lu</button>
+        </div>
+
+        <div class="card" style="margin-top:20px">
+          <div class="list">
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Les tableaux sont publiés</div>
+                <div class="list-sub">Votre premier match est à 10 h 20, terrain 2.</div>
+                <div class="tiny muted" style="margin-top:6px">Il y a 2 h · Tournoi de Noël</div>
+              </div>
+              <div class="list-aside"><span class="badge badge-blue">Non lu</span></div>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Inscription confirmée</div>
+                <div class="list-sub">Vous êtes engagé en double mixte avec Sonia.</div>
+                <div class="tiny muted" style="margin-top:6px">Hier · Tournoi de Noël</div>
+              </div>
+              <div class="list-aside"><span class="badge badge-blue">Non lu</span></div>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Bienvenue sur CBAB Tournois</div>
+                <div class="list-sub">Votre compte est actif.</div>
+                <div class="tiny muted" style="margin-top:6px">12 novembre</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- JOUEUR : PROFIL ---------------- -->
+      <section data-space="player" data-screen="profil" hidden>
+        <div class="row-top">
+          <div>
+            <div class="page-title">Mon profil</div>
+            <div class="page-sub">Vos informations sportives et vos accès</div>
+          </div>
+        </div>
+
+        <div class="grid grid-2" style="margin-top:20px">
+          <div class="card pad">
+            <div class="section-title" style="margin-top:0">Identité</div>
+            <dl style="margin:0">
+              <div class="kv"><dt>Nom</dt><dd>Méhdi Bensalem</dd></div>
+              <div class="kv"><dt>Club</dt><dd>CBAB</dd></div>
+              <div class="kv"><dt>Classement</dt><dd>R5</dd></div>
+              <div class="kv"><dt>Licence</dt><dd>Licencié FFBad</dd></div>
+            </dl>
+            <div class="row" style="margin-top:16px;justify-content:flex-end">
+              <button class="btn btn-ghost">Modifier</button>
+            </div>
+          </div>
+
+          <div class="card pad">
+            <div class="section-title" style="margin-top:0">Connexion</div>
+            <div class="stack-sm">
+              <div class="row" style="justify-content:space-between">
+                <span class="small">Google</span><span class="badge badge-ok">Connecté</span>
+              </div>
+              <div class="row" style="justify-content:space-between">
+                <span class="small">Mot de passe</span><span class="badge">Défini</span>
+              </div>
+              <div class="row" style="justify-content:space-between">
+                <span class="small">WhatsApp</span><span class="badge badge-ok">Activé</span>
+              </div>
+            </div>
+            <div class="tiny muted" style="margin-top:14px">Les alertes arrivent dans l'application et par e-mail.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- ADMIN : AUJOURD'HUI ---------------- -->
+      <section data-space="admin" data-screen="aujourdhui" hidden>
+        <div class="row-top">
+          <div>
+            <div class="page-title">Aujourd'hui</div>
+            <div class="page-sub">Tournoi de Noël · 4 terrains ouverts</div>
+          </div>
+          <button class="btn btn-primary" data-sheet>Saisir un score</button>
+        </div>
+
+        <div class="grid grid-3" style="margin-top:22px">
+          <div class="card stat">
+            <div class="stat-label">Terrains occupés</div>
+            <div class="stat-value">2 <span class="muted" style="font-size:15px;font-weight:500">/ 4</span></div>
+            <div class="stat-note">2 libres</div>
+          </div>
+          <div class="card stat">
+            <div class="stat-label">Matchs en attente</div>
+            <div class="stat-value">3</div>
+            <div class="stat-note">Dont 1 prioritaire</div>
+          </div>
+          <div class="card stat">
+            <div class="stat-label">Scores à valider</div>
+            <div class="stat-value">1</div>
+            <div class="stat-note">Proposé par un joueur</div>
+          </div>
+        </div>
+
+        <div class="section-title">Terrains</div>
+        <div class="grid grid-2">
+          <div class="card court">
+            <div class="court-head"><span class="court-no">Terrain 1</span><span class="badge badge-warn">En cours</span></div>
+            <div class="court-teams">Karim &amp; Sonia<br><span class="muted" style="font-weight:500">contre</span> Élodie &amp; Thomas</div>
+            <div class="court-score">Poule B · 8 – 6</div>
+            <div class="row" style="margin-top:14px;justify-content:flex-end">
+              <button class="btn-quiet" data-sheet>Saisir le score</button>
+            </div>
+          </div>
+          <div class="card court">
+            <div class="court-head"><span class="court-no">Terrain 2</span><span class="badge badge-warn">En cours</span></div>
+            <div class="court-teams">Doudou &amp; Léa<br><span class="muted" style="font-weight:500">contre</span> Nabil &amp; Chloé</div>
+            <div class="court-score">Poule A · 11 – 9</div>
+            <div class="row" style="margin-top:14px;justify-content:flex-end">
+              <button class="btn-quiet" data-sheet>Saisir le score</button>
+            </div>
+          </div>
+          <div class="card court">
+            <div class="court-free">Terrain 3 · libre</div>
+          </div>
+          <div class="card court">
+            <div class="court-free">Terrain 4 · libre</div>
+          </div>
+        </div>
+
+        <div class="section-title">File d'attente</div>
+        <div class="card">
+          <div class="list">
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Demi-finale · simple homme</div>
+                <div class="list-sub">Yanis contre Marc · prêt à lancer</div>
+              </div>
+              <div class="list-aside"><button class="btn-quiet">Lancer</button></div>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Poule A · match 3</div>
+                <div class="list-sub">Sonia &amp; Léa contre Chloé &amp; Inès</div>
+              </div>
+              <div class="list-aside"><button class="btn-quiet">Lancer</button></div>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Poule B · match 4</div>
+                <div class="list-sub">En attente d'un terrain</div>
+              </div>
+              <div class="list-aside"><span class="badge">En attente</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- ADMIN : TOURNOIS ---------------- -->
+      <section data-space="admin" data-screen="tournois" hidden>
+        <div class="row-top">
+          <div>
+            <div class="page-title">Tournois</div>
+            <div class="page-sub">Trois tournois · un en cours</div>
+          </div>
+          <button class="btn btn-primary">Nouveau tournoi</button>
+        </div>
+
+        <div class="filters" style="margin-top:20px">
+          <button class="filter" aria-pressed="true">Tous</button>
+          <button class="filter" aria-pressed="false">Brouillons</button>
+          <button class="filter" aria-pressed="false">En cours</button>
+          <button class="filter" aria-pressed="false">Terminés</button>
+        </div>
+
+        <div class="card" style="margin-top:20px">
+          <div class="list">
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Tournoi de Noël</div>
+                <div class="list-sub">12 décembre · 32 inscrits · double mixte</div>
+              </div>
+              <div class="list-aside">
+                <span class="badge badge-ok">En cours</span>
+                <button class="btn-quiet">Gérer</button>
+              </div>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Challenge interclubs</div>
+                <div class="list-sub">8 février · 4 équipes · par équipes</div>
+              </div>
+              <div class="list-aside">
+                <span class="badge">Brouillon</span>
+                <button class="btn-quiet">Gérer</button>
+              </div>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Open de printemps</div>
+                <div class="list-sub">21 mars · 11 inscrits · simple homme</div>
+              </div>
+              <div class="list-aside">
+                <span class="badge">Ouvert</span>
+                <button class="btn-quiet">Gérer</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- ADMIN : JOUEURS ---------------- -->
+      <section data-space="admin" data-screen="joueurs" hidden>
+        <div class="row-top">
+          <div>
+            <div class="page-title">Joueurs</div>
+            <div class="page-sub">48 comptes · 3 arbitres</div>
+          </div>
+          <button class="btn btn-primary">Ajouter un joueur</button>
+        </div>
+
+        <div class="row" style="margin-top:20px;gap:10px">
+          <input class="input" placeholder="Rechercher un nom, un alias, un club…" style="max-width:380px">
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="list">
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Méhdi Bensalem</div>
+                <div class="list-sub">R5 · CBAB · Google</div>
+              </div>
+              <div class="list-aside">
+                <span class="badge badge-blue">Admin</span>
+                <button class="btn-quiet">Modifier</button>
+              </div>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Sonia Lefèvre</div>
+                <div class="list-sub">D7 · CBAB · mot de passe</div>
+              </div>
+              <div class="list-aside">
+                <span class="badge">Joueur</span>
+                <button class="btn-quiet">Modifier</button>
+              </div>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Karim Haddad</div>
+                <div class="list-sub">R6 · CBAB · Apple</div>
+              </div>
+              <div class="list-aside">
+                <span class="badge">Arbitre</span>
+                <button class="btn-quiet">Modifier</button>
+              </div>
+            </div>
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">Élodie Marchand</div>
+                <div class="list-sub">P10 · CBAB · mot de passe provisoire</div>
+              </div>
+              <div class="list-aside">
+                <span class="badge badge-warn">À activer</span>
+                <button class="btn-quiet">Modifier</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- ADMIN : GYMNASES ---------------- -->
+      <section data-space="admin" data-screen="gymnases" hidden>
+        <div class="row-top">
+          <div>
+            <div class="page-title">Gymnases</div>
+            <div class="page-sub">Deux lieux de tournoi</div>
+          </div>
+          <button class="btn btn-primary">Ajouter un gymnase</button>
+        </div>
+
+        <div class="grid grid-2" style="margin-top:20px">
+          <div class="card pad">
+            <div class="row-top">
+              <div>
+                <div class="list-title" style="font-size:16px">Gymnase des Lilas</div>
+                <div class="list-sub">12 rue des Lilas · 75020 Paris</div>
+              </div>
+              <span class="badge badge-ok">Actif</span>
+            </div>
+            <div class="row" style="margin-top:14px;gap:16px;flex-wrap:wrap">
+              <span class="small muted">4 terrains</span>
+              <span class="small muted">01 43 00 00 00</span>
+            </div>
+          </div>
+          <div class="card pad">
+            <div class="row-top">
+              <div>
+                <div class="list-title" style="font-size:16px">Gymnase Jean-Moulin</div>
+                <div class="list-sub">3 avenue Jean-Moulin · 75019 Paris</div>
+              </div>
+              <span class="badge badge-ok">Actif</span>
+            </div>
+            <div class="row" style="margin-top:14px;gap:16px;flex-wrap:wrap">
+              <span class="small muted">6 terrains</span>
+              <span class="small muted">01 40 00 00 00</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------------- ADMIN : RÉGLAGES ---------------- -->
+      <section data-space="admin" data-screen="reglages" hidden>
+        <div class="row-top">
+          <div>
+            <div class="page-title">Réglages</div>
+            <div class="page-sub">Réservés aux administrateurs</div>
+          </div>
+          <button class="btn btn-primary">Enregistrer</button>
+        </div>
+
+        <div class="tabs" style="margin-top:22px">
+          <button class="tab" aria-selected="true" data-tab="club">Club</button>
+          <button class="tab" aria-selected="false" data-tab="notif">Notifications</button>
+          <button class="tab" aria-selected="false" data-tab="data">Données</button>
+        </div>
+
+        <div data-panel="club">
+          <div class="card pad">
+            <div class="stack">
+              <div class="field"><label>Nom du club</label><input class="input" value="CBAB"></div>
+              <div class="field"><label>Grille des classements</label><input class="input" value="N1 10 · N2 9,5 · N3 9 · R4 8,5 …"></div>
+            </div>
+            <details class="advanced">
+              <summary>Options avancées</summary>
+              <div class="adv-body">
+                <div class="field"><label>Barème fédéral</label><input class="input" value="N1 60 · N2 55 · N3 50 · R4 45 …"></div>
+                <div class="field"><label>Terrains par défaut</label><input class="input" value="4"></div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <div data-panel="notif" hidden>
+          <div class="notice" style="margin-bottom:16px">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v5"/><circle cx="12" cy="16.5" r=".8" fill="currentColor"/><path d="M12 3 3 20h18L12 3Z"/></svg>
+            <div>Les e-mails ne partent pas encore : la clé Brevo n'est pas configurée. Les messages restent en file.</div>
+          </div>
+          <div class="card pad">
+            <div class="stack">
+              <div class="row" style="justify-content:space-between">
+                <div><div class="list-title">E-mail</div><div class="list-sub">Brevo · 300 envois par jour offerts</div></div>
+                <span class="badge badge-warn">À configurer</span>
+              </div>
+              <div class="row" style="justify-content:space-between">
+                <div><div class="list-title">WhatsApp</div><div class="list-sub">Lien direct depuis l'application</div></div>
+                <span class="badge badge-ok">Actif</span>
+              </div>
+              <div class="row" style="justify-content:space-between">
+                <div><div class="list-title">Notifications dans l'application</div><div class="list-sub">Toujours actives</div></div>
+                <span class="badge badge-ok">Actif</span>
+              </div>
+            </div>
+            <details class="advanced">
+              <summary>Options avancées</summary>
+              <div class="adv-body">
+                <div class="field"><label>Expéditeur</label><input class="input" placeholder="tournois@cbab.fr"></div>
+                <div class="field"><label>WhatsApp Cloud API</label><input class="input" placeholder="Désactivée"></div>
+              </div>
+            </details>
+            <div class="row" style="margin-top:18px;justify-content:flex-end">
+              <button class="btn btn-ghost">Relancer les envois en attente</button>
+            </div>
+          </div>
+        </div>
+
+        <div data-panel="data" hidden>
+          <div class="card pad">
+            <div class="stack">
+              <div class="row" style="justify-content:space-between">
+                <div><div class="list-title">Exporter les données</div><div class="list-sub">Joueurs, tournois, matchs · CSV</div></div>
+                <button class="btn btn-ghost">Exporter</button>
+              </div>
+              <div class="row" style="justify-content:space-between">
+                <div><div class="list-title">Journal des actions</div><div class="list-sub">Qui a modifié quoi, et quand</div></div>
+                <button class="btn btn-ghost">Consulter</button>
+              </div>
+            </div>
+            <details class="advanced">
+              <summary>Options avancées</summary>
+              <div class="adv-body">
+                <div class="row" style="justify-content:space-between">
+                  <div><div class="list-title">Comptes de démonstration</div><div class="list-sub">Données fictives supprimables en un clic</div></div>
+                  <button class="btn btn-ghost">Supprimer</button>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- ============ BARRE MOBILE ============ -->
+<nav class="tabbar" id="tabbar"></nav>
+
+<!-- ============ FEUILLE DE SCORE ============ -->
+<div class="sheet-backdrop" id="sheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="row-top">
+      <div>
+        <h3 id="sheet-title">Terrain 1 · Poule B</h3>
+        <div class="small muted">Karim &amp; Sonia contre Élodie &amp; Thomas</div>
+      </div>
+      <button class="btn-quiet" id="sheet-close">Fermer</button>
+    </div>
+    <div class="scorerow">
+      <div style="font-weight:600">Karim &amp; Sonia</div>
+      <div class="stepper">
+        <button class="step" data-side="a" data-delta="-1">−</button>
+        <div class="score" id="score-a">8</div>
+        <button class="step" data-side="a" data-delta="1">+</button>
+      </div>
+    </div>
+    <div class="scorerow">
+      <div style="font-weight:600">Élodie &amp; Thomas</div>
+      <div class="stepper">
+        <button class="step" data-side="b" data-delta="-1">−</button>
+        <div class="score" id="score-b">6</div>
+        <button class="step" data-side="b" data-delta="1">+</button>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-block" style="margin-top:18px" id="sheet-validate">Valider le score</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var titles = {
+    player: { accueil: "Accueil", tournois: "Tournois", notifications: "Notifications", profil: "Profil" },
+    admin: { aujourdhui: "Aujourd'hui", tournois: "Tournois", joueurs: "Joueurs", gymnases: "Gymnases", reglages: "Réglages" }
+  };
+  var state = { space: "player", screen: "accueil" };
+
+  var navPlayer = document.getElementById("nav-player");
+  var navAdmin = document.getElementById("nav-admin");
+  var footPlayer = document.getElementById("space-foot-player");
+  var footAdmin = document.getElementById("space-foot-admin");
+  var brandSub = document.getElementById("brand-sub");
+  var topEyebrow = document.getElementById("top-eyebrow");
+  var topTitle = document.getElementById("top-title");
+  var tabbar = document.getElementById("tabbar");
+
+  function render() {
+    document.body.dataset.space = state.space;
+    document.querySelectorAll("[data-screen]").forEach(function (el) {
+      if (el.tagName === "SECTION") {
+        el.hidden = !(el.dataset.space === state.space && el.dataset.screen === state.screen);
+      }
+    });
+    navPlayer.hidden = state.space !== "player";
+    navAdmin.hidden = state.space !== "admin";
+    footPlayer.hidden = state.space !== "player";
+    footAdmin.hidden = state.space !== "admin";
+    brandSub.textContent = state.space === "player" ? "Espace joueur" : "Espace organisation";
+    topEyebrow.textContent = state.space === "player" ? "Espace joueur" : "Espace organisation";
+    topTitle.textContent = titles[state.space][state.screen];
+
+    document.querySelectorAll("[data-go]").forEach(function (btn) {
+      var target = btn.dataset.go;
+      btn.setAttribute("aria-current", String(target === state.space + ":" + state.screen));
+    });
+
+    var items = state.space === "player"
+      ? [["accueil", "Accueil"], ["tournois", "Tournois"], ["notifications", "Alertes"], ["profil", "Profil"]]
+      : [["aujourdhui", "Aujourd'hui"], ["tournois", "Tournois"], ["joueurs", "Joueurs"], ["gymnases", "Gymnases"], ["reglages", "Réglages"]];
+    tabbar.innerHTML = "";
+    items.forEach(function (item) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = item[1];
+      b.dataset.go = state.space + ":" + item[0];
+      b.setAttribute("aria-current", String(state.screen === item[0]));
+      b.addEventListener("click", function () { go(state.space, item[0]); });
+      tabbar.appendChild(b);
+    });
+  }
+
+  function go(space, screen) {
+    state.space = space;
+    state.screen = screen;
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  document.querySelectorAll("[data-go]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var parts = btn.dataset.go.split(":");
+      go(parts[0], parts[1]);
+    });
+  });
+
+  document.querySelectorAll("[data-space-switch]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      go(state.space === "player" ? "admin" : "player", state.space === "player" ? "aujourdhui" : "accueil");
+    });
+  });
+
+  document.querySelectorAll("[data-tab]").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      document.querySelectorAll("[data-tab]").forEach(function (t) { t.setAttribute("aria-selected", "false"); });
+      tab.setAttribute("aria-selected", "true");
+      document.querySelectorAll("[data-panel]").forEach(function (p) {
+        p.hidden = p.dataset.panel !== tab.dataset.tab;
+      });
+    });
+  });
+
+  var sheet = document.getElementById("sheet");
+  document.querySelectorAll("[data-sheet]").forEach(function (btn) {
+    btn.addEventListener("click", function () { sheet.hidden = false; });
+  });
+  document.getElementById("sheet-close").addEventListener("click", function () { sheet.hidden = true; });
+  document.getElementById("sheet-validate").addEventListener("click", function () { sheet.hidden = true; });
+  sheet.addEventListener("click", function (event) { if (event.target === sheet) sheet.hidden = true; });
+  document.querySelectorAll("[data-side]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var el = document.getElementById("score-" + btn.dataset.side);
+      var next = Math.max(0, Number(el.textContent) + Number(btn.dataset.delta));
+      el.textContent = String(next);
+    });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

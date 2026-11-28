@@ -1,0 +1,212 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Badge, Card, CardBody, EmptyState, Notice, PageHeader, SectionTitle } from "@/components/ui";
+import { requireViewer } from "@/lib/auth";
+import { formatDate, formatTime } from "@/lib/format";
+import { DISCIPLINE_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
+import { computeStandings, poolLabel } from "@/domain/draw";
+import { getTournament, listEntries, listMatches, listRegistrations, myRegistration } from "@/lib/queries";
+import { cancelRegistration, registerToTournament } from "@/app/actions/player";
+
+const MESSAGES: Record<string, string> = {
+  ok: "Votre inscription est enregistrée.",
+  annulee: "Votre inscription est annulée.",
+};
+
+export default async function TournamentPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ inscription?: string }>;
+}) {
+  const viewer = await requireViewer();
+  const { id } = await params;
+  const query = await searchParams;
+  const tournament = await getTournament(id);
+  if (!tournament) notFound();
+
+  const settings = parseSettings(tournament.settings);
+  const [registrations, entries, matches, registration] = await Promise.all([
+    listRegistrations(id),
+    listEntries(id),
+    listMatches(id),
+    myRegistration(id, viewer.id),
+  ]);
+
+  const poolIndexes = [...new Set(entries.map((entry) => entry.pool_index).filter((value): value is number => value !== null))].sort(
+    (a, b) => a - b,
+  );
+
+  return (
+    <div>
+      <PageHeader
+        title={tournament.name}
+        subtitle={`${formatDate(tournament.start_date)}${tournament.venue_name ? ` · ${tournament.venue_name}` : ""}`}
+        action={<Badge>{STATUS_LABELS[tournament.status]}</Badge>}
+      />
+
+      {query.inscription && MESSAGES[query.inscription] ? (
+        <div className="mt-4">
+          <Notice tone="info">{MESSAGES[query.inscription]}</Notice>
+        </div>
+      ) : null}
+
+      <div className="mt-5 grid gap-3.5 md:grid-cols-[1.4fr_1fr]">
+        <CardBody>
+          <div className="text-[13px] text-muted">Votre inscription</div>
+          {registration ? (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[15px] font-semibold">
+                  {registration.status === "confirmed"
+                    ? "Inscrit et confirmé"
+                    : registration.status === "pending"
+                      ? "En attente de validation"
+                      : "En liste d'attente"}
+                </div>
+                <div className="mt-1 text-[13px] text-muted">Engagé sous le nom de {registration.player_name}.</div>
+              </div>
+              {tournament.status !== "finished" ? (
+                <form action={cancelRegistration}>
+                  <input type="hidden" name="tournamentId" value={tournament.id} />
+                  <button type="submit" className="btn-danger">
+                    Annuler mon inscription
+                  </button>
+                </form>
+              ) : null}
+            </div>
+          ) : (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[13px] text-muted">
+                {tournament.status === "open" || tournament.status === "running"
+                  ? "Les inscriptions sont ouvertes."
+                  : "Les inscriptions ne sont pas ouvertes pour ce tournoi."}
+              </div>
+              {tournament.status === "open" || tournament.status === "running" ? (
+                <form action={registerToTournament}>
+                  <input type="hidden" name="tournamentId" value={tournament.id} />
+                  <button type="submit" className="btn-primary">
+                    M'inscrire
+                  </button>
+                </form>
+              ) : null}
+            </div>
+          )}
+        </CardBody>
+
+        <CardBody>
+          <div className="text-[13px] text-muted">Format</div>
+          <div className="mt-2 text-[15px] font-semibold">{DISCIPLINE_LABELS[settings.discipline]}</div>
+          <div className="mt-1 text-[13px] text-muted">
+            {settings.hasPools && tournament.format === "classic"
+              ? `${settings.poolCount} poules · ${settings.qualifiersPerPool} qualifiés par poule`
+              : tournament.format === "timed"
+                ? `${settings.roundCount} rondes · paires ${settings.pairsRotation === "rotating" ? "reformées" : "fixes"}`
+                : "Format sans poules"}
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <Badge>{registrations.filter((entry) => entry.status === "confirmed").length} inscrits</Badge>
+            <Badge>{settings.courtCount} terrains</Badge>
+            <Badge>{settings.pointsPerSet} points</Badge>
+          </div>
+        </CardBody>
+      </div>
+
+      {tournament.description ? (
+        <div className="mt-4">
+          <CardBody>{tournament.description}</CardBody>
+        </div>
+      ) : null}
+
+      {entries.length === 0 ? (
+        <div className="mt-6">
+          <Card>
+            <EmptyState
+              title="Les tableaux ne sont pas encore publiés"
+              hint="L'organisateur les génère après la clôture des inscriptions."
+              action={
+                <Link href="/tournois" className="btn-ghost">
+                  Retour aux tournois
+                </Link>
+              }
+            />
+          </Card>
+        </div>
+      ) : (
+        <>
+          <SectionTitle>Poules et classements</SectionTitle>
+          <div className="grid gap-3.5 md:grid-cols-2">
+            {poolIndexes.map((poolIndex) => {
+              const poolEntries = entries.filter((entry) => entry.pool_index === poolIndex);
+              const poolMatches = matches.filter(
+                (match) => match.pool_index === poolIndex && match.phase === "pool",
+              );
+              const standings = computeStandings(
+                poolEntries,
+                poolMatches.map((match) => ({
+                  entryA: match.entry_a,
+                  entryB: match.entry_b,
+                  scoreA: match.score_a,
+                  scoreB: match.score_b,
+                  status: match.status,
+                })),
+                { win: settings.pointsWin, draw: settings.pointsDraw, loss: settings.pointsLoss },
+              );
+              return (
+                <Card key={poolIndex}>
+                  <div className="border-b border-line-soft px-5 py-3.5 text-[13.5px] font-semibold">
+                    {poolLabel(poolIndex)}
+                  </div>
+                  <div className="divide-y divide-line-soft">
+                    {standings.map((line) => (
+                      <div key={line.entryId} className="flex items-center gap-3 px-5 py-2.5 text-[13.5px]">
+                        <span className="w-4 text-muted">{line.rank}</span>
+                        <span className="min-w-0 flex-1 truncate font-medium">{line.name}</span>
+                        <span className="w-7 text-right tabular-nums">{line.won}</span>
+                        <span className="w-7 text-right tabular-nums text-muted">{line.lost}</span>
+                        <span className="w-9 text-right tabular-nums text-muted">{line.diff > 0 ? `+${line.diff}` : line.diff}</span>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+
+          <SectionTitle>Matchs</SectionTitle>
+          <Card>
+            {matches.length === 0 ? (
+              <EmptyState title="Aucun match programmé" />
+            ) : (
+              <div>
+                {matches.map((match) => (
+                  <div key={match.id} className="list-row">
+                    <div className="w-16 shrink-0 text-xs text-muted">{match.label}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[14px] font-medium">
+                        {match.entry_a_name ?? "À déterminer"} — {match.entry_b_name ?? "À déterminer"}
+                      </div>
+                      <div className="mt-0.5 text-xs text-muted">
+                        {match.status === "finished"
+                          ? "Terminé"
+                          : match.status === "running"
+                            ? "En cours"
+                            : "À jouer"}
+                        {match.court ? ` · terrain ${match.court}` : ""}
+                        {match.scheduled_at ? ` · ${formatTime(match.scheduled_at)}` : ""}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-[15px] font-semibold tabular-nums">
+                      {match.score_a ?? "–"} <span className="text-muted">/</span> {match.score_b ?? "–"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
