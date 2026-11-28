@@ -48,7 +48,10 @@ export async function POST(request: Request): Promise<Response> {
   const email = normalizeEmail(String(body.email ?? ""));
   const password = String(body.password ?? "").slice(0, 256);
   const name = String(body.name ?? "Administrateur CBAB").trim().slice(0, 80) || "Administrateur CBAB";
-  if (!email.includes("@") || password.length < 10) {
+  // Mot de passe provisoire fixé par l'opérateur : il peut être plus court que
+  // la règle des 10 caractères imposée aux mots de passe choisis par les
+  // utilisateurs, puisque le changement est obligatoire à la connexion suivante.
+  if (!email.includes("@") || password.length < 8) {
     return refuse("E-mail ou mot de passe invalide.", 400);
   }
 
