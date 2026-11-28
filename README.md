@@ -50,14 +50,28 @@ classements, annonces et journal d'audit.
 - **Notifications** : journal dans l'application, file d'e-mail `email_outbox` prête pour
   Brevo (sans clé, les messages restent marqués « non envoyé »).
 - **Téléphone** : PWA installable (manifeste, icônes, page hors-ligne, service worker
-  prudent) et coque Android Capacitor générée dans `android/` — voir
-  [`docs/ANDROID.md`](docs/ANDROID.md).
+  prudent) et coque Android Capacitor générée dans `android/`, avec un APK de test
+  compilé (`artifacts/`, non versionné) — voir [`docs/ANDROID.md`](docs/ANDROID.md).
 
 ### Ce qui reste
 
 Tableau à élimination directe après les poules, rencontres interclubs, championnat à
-l'année, propositions de score par les joueurs, Web Push, compilation et signature de
-l'APK Android depuis Android Studio, envoi réel Brevo + WhatsApp.
+l'année, propositions de score par les joueurs, Web Push, création des identifiants OAuth
+Google et Apple (sans eux les boutons restent masqués, voir [`docs/OAUTH.md`](docs/OAUTH.md)),
+signature release de l'APK et publication Play Store, envoi réel Brevo + WhatsApp.
+
+## Comptes et accès (production)
+
+Le compte racine de la production est **`tricault@hotmail.com`** (rôle administrateur).
+Son mot de passe provisoire est écrit dans `.secrets/root-tricault.json` (local, ignoré par
+Git, lisible seulement par son propriétaire) : la première connexion impose son
+remplacement, comme pour tout compte créé par un organisateur.
+
+Si ce mot de passe est perdu, la route de secours `/api/root-recovery` permet de le
+réinitialiser : elle est **inerte par défaut** (`ROOT_RECOVERY_TOKEN` n'est pas un jeton
+utilisable), exige un jeton de 40 caractères au moins dans l'en-tête `x-recovery-token`, et
+remet le compte visé en « changement obligatoire ». Procédure complète dans
+[`docs/SECURITY.md`](docs/SECURITY.md#secours-opérateur).
 
 ### Compte de démonstration (développement uniquement)
 
@@ -76,6 +90,7 @@ gymnases et le « Tournoi de Noël » avec onze inscriptions.
 | [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md) | Canaux, coûts et contrats d'appel : Brevo, WhatsApp, Web Push. |
 | [`docs/INTERFACE.md`](docs/INTERFACE.md) | Deux espaces (joueur / organisation), règles de densité, écrans. |
 | [`docs/ANDROID.md`](docs/ANDROID.md) | PWA et coque Android Capacitor : prérequis, commandes, limites. |
+| [`docs/OAUTH.md`](docs/OAUTH.md) | Activer Google et Apple : secrets, URL de redirection, vérifications. |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Chiffrement au repos (D1 + enveloppe applicative), transport, clés, rotation, périmètre. |
 | [`docs/AUDIT-SECURITE.md`](docs/AUDIT-SECURITE.md) | Audit de sécurité : failles trouvées, corrections, risques résiduels, contrôles. |
 | [`design/maquette/index.html`](design/maquette/index.html) | Maquette navigable de l'interface cible (données d'exemple). |
@@ -106,6 +121,8 @@ npm run db:seed        # jeu de données de démonstration (rejouable, déjà ch
 npm run dev            # Next.js sur 0.0.0.0:3005, bindings D1 locales
 npm run build          # build Next.js
 npm run typecheck      # TypeScript strict
+CAPACITOR_SERVER_URL=https://cbab-tournament.freebuff.page npm run android:sync
+cd android && ./gradlew assembleDebug   # APK de test (JDK 21 + SDK Android requis)
 ```
 
 L'application est à la **racine** du dépôt (la v1 est archivée dans `archive/v1/`) : le

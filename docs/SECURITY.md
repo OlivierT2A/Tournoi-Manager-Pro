@@ -52,6 +52,31 @@ ne remplace pas l'authentification applicative. Le vol d'un cookie de session re
 possible sur un appareil compromis : d'où la révocation des autres sessions au changement
 de mot de passe et la limitation des tentatives.
 
+### Secours opérateur
+
+La route `POST /api/root-recovery` sert à amorcer une base neuve ou à reprendre la main
+après la perte du mot de passe du compte racine. Elle est **inerte par défaut** : sans
+`ROOT_RECOVERY_TOKEN` utilisable (40 caractères au moins, une seule ligne), elle répond
+`401`. Le secret multiligne posé après usage la laisse donc fermée.
+
+Procédure, à faire depuis un accès aux secrets Sites :
+
+```bash
+# 1. jeton aléatoire, jamais affiché
+node -e "const c=require('crypto');require('fs').writeFileSync('.secrets/recovery-token',c.randomBytes(32).toString('base64url')+'\n',{mode:0o600})"
+# 2. Sites -> Secrets : ROOT_RECOVERY_TOKEN = contenu du fichier, puis redéployer
+# 3. remise en état du compte racine (mot de passe provisoire, changement obligatoire)
+curl -sS -X POST https://cbab-tournament.freebuff.page/api/root-recovery \
+  -H "content-type: application/json" \
+  -H "x-recovery-token: $(cat .secrets/recovery-token)" \
+  -d '{"email":"tricault@hotmail.com","password":"mot-de-passe-provisoire","name":"Tricault"}'
+# 4. refermer : remplacer le secret par une valeur multiligne, redéployer
+```
+
+La route ne fait que remettre un compte en administrateur avec `must_change_password = 1`
+et révoquer ses sessions : aucun schéma, aucune migration, aucun autre droit. Elle ne
+crée pas de club si la base en contient déjà un.
+
 ## 1. Le disque : chiffrement D1 par Cloudflare
 
 Tous les objets stockés dans D1 — métadonnées, bases actives, bases inactives et

@@ -70,8 +70,9 @@ rappelle de définir la variable : pas d'écran blanc silencieux.
 
 ### Ce qu'il faut prévoir pour publier
 
-- **JDK 21** et **Android Studio** (SDK 35). Rien de tout cela n'existe dans l'espace
-  Freebuff : la compilation de l'APK se fait sur une machine de développement.
+- **JDK 21** et **Android SDK 36** (ou Android Studio). Un APK de test a été compilé dans
+  cet environnement en installant Temurin 21 et les outils Android en ligne de commande ;
+  ces outils ne survivent pas à l'archivage de la session, il faut les réinstaller.
 - Un **keystore de signature** (`keytool -genkey`), conservé précieusement : sans lui,
   aucune mise à jour de l'application n'est possible.
 - Un compte **Google Play Console** (25 $ une fois) pour une publication publique.
@@ -90,9 +91,12 @@ rappelle de définir la variable : pas d'écran blanc silencieux.
 
 **Vérifié ici** : le manifeste et les icônes sont générés et valides (PNG 192, 512,
 maskable, 180 ; mipmaps Android 48 à 192 et avant-plan adaptatif 108 à 432), le projet
-Android est généré et se synchronise (`npx cap sync android` sans erreur), le manifeste
-Android déclare bien le réseau, le nom et l'icône du club.
+Android se synchronise (`npx cap sync android`), `./gradlew assembleDebug` produit un APK
+(`fr.cbab.tournois`, minSdk 24, targetSdk 36, 4 Mo) qui embarque bien l'origine déployée
+dans `assets/capacitor.config.json`. L'APK de test est copié dans
+`artifacts/cbab-tournois-2026-11-28-debug.apk` (ignoré par Git), signé par la clé de
+débogage : il s'installe sur un téléphone pour recette, pas pour le Play Store.
 
-**Non vérifié** : aucune compilation Gradle ni APK, faute de JDK et de SDK Android dans cet
-environnement ; l'installation sur un téléphone et le rendu réel de la coque restent à
-faire depuis Android Studio.
+**Non vérifié** : aucune installation sur un téléphone réel ni rendu de la coque
+(WebView, clavier, retour arrière), et pas de build release signé : il faut un keystore et
+un compte Play Console pour publier.
