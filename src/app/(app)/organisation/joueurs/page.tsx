@@ -3,20 +3,24 @@ import { requireStaff } from "@/lib/auth";
 import { rows } from "@/lib/db";
 import { decryptField } from "@/lib/crypto";
 import { ROLE_LABELS } from "@/domain/types";
-import { createPlayer, resetPlayerPassword, updatePlayerRole } from "@/app/actions/organisation";
+import { ConfirmSubmit } from "@/components/confirm-submit";
+import { createPlayer, deletePlayer, resetPlayerPassword, updatePlayerRole } from "@/app/actions/organisation";
 
 const MESSAGES: Record<string, string> = {
   ok: "Compte mis à jour.",
+  supprime: "Compte supprimé : la personne ne peut plus se connecter.",
+  motdepasse: "Mot de passe provisoire enregistré.",
 };
 
 const ERRORS: Record<string, string> = {
   champs: "Nom, e-mail valide et mot de passe d'au moins 10 caractères sont nécessaires.",
   existe: "Un compte utilise déjà cet e-mail.",
   droits: "Vous ne pouvez pas attribuer ce rôle.",
-  soi: "Vous ne pouvez pas modifier votre propre rôle.",
+  soi: "Vous ne pouvez pas modifier ni supprimer votre propre compte.",
   introuvable: "Compte introuvable.",
   motdepasse: "Le mot de passe doit contenir au moins 10 caractères.",
   role: "Rôle inconnu.",
+  dernier: "Impossible de supprimer le dernier administrateur.",
 };
 
 export default async function JoueursPage({
@@ -45,7 +49,11 @@ export default async function JoueursPage({
     playerRows.map(async (player) => ({ ...player, email: (await decryptField(player.email)) ?? "—" })),
   );
 
-  const message = query.cree ? `Compte créé pour ${query.cree}.` : Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
+  const message = query.cree
+    ? `Compte créé pour ${query.cree}.`
+    : query.supprime
+      ? `Compte de ${query.supprime} supprimé.`
+      : Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
   const error = Object.entries(ERRORS).find(([key]) => query[key])?.[1];
 
   return (
@@ -95,6 +103,18 @@ export default async function JoueursPage({
                   Appliquer
                 </button>
               </form>
+
+              {player.id === viewer.id ? null : (
+                <form action={deletePlayer}>
+                  <input type="hidden" name="userId" value={player.id} />
+                  <ConfirmSubmit
+                    className="inline-flex h-9 items-center rounded-lg px-3 text-[13px] font-semibold text-danger hover:bg-[#fdf1f0]"
+                    message={`Supprimer le compte de ${player.name} ?\n\nLa personne ne pourra plus se connecter. Les tournois déjà joués gardent son nom.`}
+                  >
+                    Supprimer
+                  </ConfirmSubmit>
+                </form>
+              )}
 
               <details className="w-full">
                 <summary className="cursor-pointer text-[13px] font-semibold text-accent-dark">

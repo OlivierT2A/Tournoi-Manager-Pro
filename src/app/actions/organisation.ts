@@ -506,6 +506,45 @@ export async function resetPlayerPassword(formData: FormData): Promise<void> {
   redirect("/organisation/joueurs?motdepasse=ok");
 }
 
+export async function deletePlayer(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const userId = String(formData.get("userId") ?? "");
+  if (!userId) redirect("/organisation/joueurs?erreur=introuvable");
+  if (userId === viewer.id) redirect("/organisation/joueurs?erreur=soi");
+
+  const target = await row<{ name: string; role: string }>(
+    "SELECT name, role FROM users WHERE id = ? AND deleted_at IS NULL",
+    [userId],
+  );
+  if (!target) redirect("/organisation/joueurs?erreur=introuvable");
+  if (viewer.role !== "admin" && (target.role === "admin" || target.role === "organizer")) {
+    redirect("/organisation/joueurs?erreur=droits");
+  }
+  if (target.role === "admin") {
+    const admins = await row<{ total: number }>(
+      "SELECT COUNT(*) AS total FROM users WHERE role = 'admin' AND deleted_at IS NULL",
+    );
+    if ((admins?.total ?? 0) <= 1) redirect("/organisation/joueurs?erreur=dernier");
+  }
+
+  // Suppression logique : le compte sort des listes et ne peut plus se
+  // connecter (identités et sessions retirées), mais les tournois passés
+  // gardent le nom du joueur. L'index aveugle est libéré pour que l'adresse
+  // puisse servir à un nouveau compte.
+  const now = Date.now();
+  await write(
+    `UPDATE users SET deleted_at = ?, email_index = ?, email = ?, must_change_password = 0,
+            last_seen_at = ?
+      WHERE id = ?`,
+    [now, `supprime:${userId}`, await encryptField(`supprime-${userId}@invalide.local`), now, userId],
+  );
+  await write("DELETE FROM auth_identities WHERE user_id = ?", [userId]);
+  await write("DELETE FROM sessions WHERE user_id = ?", [userId]);
+  await log(viewer, "user.delete", "user", userId, target.name, `Suppression du compte ${target.name}`);
+  revalidatePath("/organisation/joueurs");
+  redirect(`/organisation/joueurs?supprime=${encodeURIComponent(target.name)}`);
+}
+
 /* -------------------------------------------------------------------------- */
 /*                                  Gymnases                                  */
 /* -------------------------------------------------------------------------- */

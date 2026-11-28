@@ -16,10 +16,10 @@ const ERRORS: Record<string, string> = {
   fournisseur: "Ce moyen de connexion n'est pas disponible.",
 };
 
-const PROVIDER_LABELS: Record<string, string> = {
-  google: "Continuer avec Google",
-  apple: "Continuer avec Apple",
-};
+const PROVIDERS: Array<{ id: "google" | "apple"; label: string }> = [
+  { id: "google", label: "Continuer avec Google" },
+  { id: "apple", label: "Continuer avec Apple" },
+];
 
 export default async function LoginPage({
   searchParams,
@@ -32,6 +32,7 @@ export default async function LoginPage({
   const params = await searchParams;
   const providers = enabledProviders();
   const isDev = process.env.NODE_ENV !== "production";
+  const missingProviders = PROVIDERS.filter((provider) => !providers.includes(provider.id));
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -58,20 +59,35 @@ export default async function LoginPage({
             </div>
           ) : null}
 
-          {providers.length > 0 ? (
-            <div className="mt-5 flex flex-col gap-2">
-              {providers.map((provider) => (
-                <Link key={provider} href={`/api/auth/${provider}/start`} className="btn-ghost w-full">
-                  {PROVIDER_LABELS[provider]}
+          <div className="mt-5 flex flex-col gap-2">
+            {PROVIDERS.map((provider) =>
+              providers.includes(provider.id) ? (
+                <Link key={provider.id} href={`/api/auth/${provider.id}/start`} className="btn-ghost w-full">
+                  {provider.label}
                 </Link>
-              ))}
-              <div className="my-1 flex items-center gap-3 text-xs text-muted">
-                <span className="h-px flex-1 bg-line" />
-                ou avec votre mot de passe
-                <span className="h-px flex-1 bg-line" />
-              </div>
+              ) : (
+                <span
+                  key={provider.id}
+                  aria-disabled="true"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-canvas px-4 text-sm font-semibold text-[#9aa0ae]"
+                >
+                  {provider.label}
+                  <span className="text-[11px] font-medium">bientôt</span>
+                </span>
+              ),
+            )}
+            {missingProviders.length > 0 ? (
+              <p className="text-[12px] leading-relaxed text-muted">
+                Google et Apple s'activent dès que le club a enregistré ses identifiants
+                {isDev ? " (voir docs/OAUTH.md)" : ""}.
+              </p>
+            ) : null}
+            <div className="my-1 flex items-center gap-3 text-xs text-muted">
+              <span className="h-px flex-1 bg-line" />
+              ou avec votre mot de passe
+              <span className="h-px flex-1 bg-line" />
             </div>
-          ) : null}
+          </div>
 
           <form action={signIn} className="mt-5 flex flex-col gap-4">
             <Field label="E-mail">

@@ -171,20 +171,20 @@ export function Navigation({
         </div>
       </aside>
 
-      <div className="flex items-center justify-between gap-3 border-b border-line bg-card px-4 py-3 md:hidden">
-        <div className="flex items-center gap-2.5">
-          <div className="grid h-8 w-8 place-items-center rounded-[9px] bg-accent text-[11px] font-bold text-white">
+      <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-card px-4 py-2.5 md:hidden">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-accent text-[11px] font-bold text-white">
             CB
           </div>
-          <div>
-            <div className="text-sm font-semibold">CBAB Tournois</div>
-            <div className="text-[11px] text-muted">{isAdmin ? "Organisation" : "Espace joueur"}</div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold">CBAB Tournois</div>
+            <div className="truncate text-[11px] text-muted">{isAdmin ? "Espace organisation" : "Espace joueur"}</div>
           </div>
         </div>
         {canOrganize ? (
           <Link
             href={isAdmin ? "/accueil" : "/organisation"}
-            className="flex h-9 items-center rounded-lg border border-line px-3 text-[13px] font-semibold text-accent-dark"
+            className="flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg border border-line px-2.5 text-[12.5px] font-semibold text-accent-dark"
           >
             {isAdmin ? "Espace joueur" : "Organisation"}
           </Link>
