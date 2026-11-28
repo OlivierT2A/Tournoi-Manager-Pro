@@ -9,7 +9,6 @@
     "start": "next start -p 3005",
     "typecheck": "tsc --noEmit",
     "db:migrate": "node scripts/migrate.mjs",
-    "db:schema": "node scripts/build-schema.mjs",
     "db:encrypt": "node scripts/encrypt-pii.mjs",
     "db:seed": "node scripts/seed.mjs",
     "key:generate": "node scripts/generate-key.mjs",

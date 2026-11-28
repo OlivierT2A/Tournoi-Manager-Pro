@@ -108,8 +108,10 @@ npm run build          # build Next.js
 npm run typecheck      # TypeScript strict
 ```
 
-Le déploiement se fait par Freebuff Sites (`sites_prepare_next` puis `sites_deploy`) : il
-n'y a **pas** de commande de publication manuelle ni de compte Cloudflare à gérer.
+L'application est à la **racine** du dépôt (la v1 est archivée dans `archive/v1/`) : le
+bouton Publish comme `sites_prepare_next` compilent donc le bon projet. Le déploiement se
+fait par Freebuff Sites (`sites_prepare_next` puis `sites_deploy`) ; il n'y a **pas** de
+commande de publication manuelle ni de compte Cloudflare à gérer.
 
 ## Hors périmètre
 

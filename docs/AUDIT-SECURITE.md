@@ -1,6 +1,7 @@
 # Audit de sécurité — v2
 
-Date : 28 novembre 2026. Périmètre : l'application `v2/` (Next.js, server actions,
+Date : 28 novembre 2026. Périmètre : l'application à la racine du dépôt (v1 archivée dans
+`archive/v1/`) — Next.js, server actions,
 routes API, D1, coque Android), telle qu'elle sera déployée sur Freebuff Sites.
 Méthode : lecture intégrale des points d'entrée (actions serveur, routes API, OAuth,
 middleware, schéma SQL), revue des contrôles d'accès, test des en-têtes et des écrans

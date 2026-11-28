@@ -45,15 +45,15 @@ vérification finale.
 ```bash
 # dans le dépôt v1, avec les droits du déploiement de production
 npx convex export --path ./cbab-v1-export.zip
-mkdir -p v2/.migration && unzip -o ./cbab-v1-export.zip -d v2/.migration/export
+mkdir -p .migration && unzip -o ./cbab-v1-export.zip -d .migration/export
 ```
 
-Le dossier `v2/.migration/` est ignoré par git (données personnelles, jamais commitées,
+Le dossier `.migration/` est ignoré par git (données personnelles, jamais commitées,
 supprimées après la bascule).
 
 ### 2. Génération du SQL
 
-`v2/scripts/import-v1.ts` (écrit en P5) lit les JSONL, applique les transformations du
+`scripts/import-v1.ts` (écrit en P5) lit les JSONL, applique les transformations du
 tableau ci-dessus et produit des fichiers `0001-chunk-XX.sql` :
 
 - valeurs échappées (`'` doublé), JSON sérialisé une seule fois ;
@@ -65,7 +65,7 @@ tableau ci-dessus et produit des fichiers `0001-chunk-XX.sql` :
 ### 3. Chargement
 
 ```bash
-npx wrangler d1 execute cbab-v2-preview --remote --file v2/.migration/sql/0001-chunk-01.sql
+npx wrangler d1 execute cbab-v2-preview --remote --file .migration/sql/0001-chunk-01.sql
 # … puis vérification des comptes
 npx wrangler d1 execute cbab-v2-preview --remote \
   --command "SELECT 'users', count(*) FROM users UNION ALL SELECT 'matches', count(*) FROM matches"
@@ -86,7 +86,7 @@ Chaque comptage doit égaler celui relevé au gel. Un écart = on s'arrête et o
 
 1. **Trois tournois témoins** rouverts en lecture : un classic terminé, un timed, un
    interclub. Comparaison écran v1 / écran v2, panneau par panneau.
-2. **Réconciliation des classements** : `v2/scripts/reconcile.ts` recalcule les classements
+2. **Réconciliation des classements** : `scripts/reconcile.ts` recalcule les classements
    de chaque tournoi terminé avec `src/domain/standings.ts` et les compare aux valeurs v1
    (export CSV). Tout écart est un bug de portage, pas une tolérance.
 3. **Sécurité** : un joueur ne voit aucun e-mail ni téléphone d'un autre ; un organisateur
@@ -105,7 +105,7 @@ Chaque comptage doit égaler celui relevé au gel. Un écart = on s'arrête et o
 
 ## Après la bascule
 
-- Suppression de `v2/.migration/` (données personnelles) et de l'export Convex local.
+- Suppression de `.migration/` (données personnelles) et de l'export Convex local.
 - Sauvegarde : `wrangler d1 export` programmée chaque semaine, déposée dans R2 ou chez le
   club. Un club, une base, un fichier `.sql` : la restauration est une commande.
 - Le déploiement Convex peut être mis en pause après les 30 jours d'archive.

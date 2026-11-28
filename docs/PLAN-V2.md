@@ -24,7 +24,7 @@ ajouter des fonctionnalités. La v2 vise la **parité**, avec un socle plus simp
 
 ## 2. Inventaire de la v1 (ce qu'il faut reprendre)
 
-Chiffres relevés dans le dépôt parent : ~20 600 lignes de TypeScript, 125 fichiers source,
+Chiffres relevés dans la v1 archivée (`archive/v1/`) : ~20 600 lignes de TypeScript, 125 fichiers source,
 **~100 fonctions Convex** (queries, mutations, actions) et 12 pages.
 
 ### 2.1 Fonctionnel
@@ -89,9 +89,9 @@ Chiffres relevés dans le dépôt parent : ~20 600 lignes de TypeScript, 125 fic
   `REALTIME` (diffusion éphémère), la vérité reste dans D1, rechargée à chaque événement.
 - **D1 est mono-écrivain** : parfait pour un club, à condition de ne pas faire de compteurs
   globaux par `UPDATE` à chaque score. Les classements se **calculent** à la lecture.
-- **Le first-run n'a pas de « premier compte admin »** comme en v1 : le premier
-  administrateur se désigne par une variable de site (`BOOTSTRAP_ADMIN_EMAIL`) ou par une
-  commande d'amorçage, pas par « le premier inscrit devient admin » (faille connue de la v1).
+- **Le first-run n'a pas de « premier compte admin »** comme en v1 : l'administrateur est
+  créé par le jeu de démonstration en local (`npm run db:seed`) ou par un organisateur
+  existant, jamais par « le premier inscrit devient admin » (faille connue de la v1).
 
 ## 4. Architecture applicative
 
@@ -107,10 +107,10 @@ app Expo ─────────┘      ├─ /            pages Next.js (
                          └─ Resend / Web Push / Expo Push (HTTP sortant)
 ```
 
-Arborescence cible :
+Arborescence cible (application à la racine ; v1 archivée dans `archive/v1/`) :
 
 ```
-v2/
+.
   src/
     app/
       (public)/                  landing, connexion, mentions
@@ -179,7 +179,7 @@ Choix structurants :
 - **Effacement** : `anonymize` (le joueur garde son historique sportif, son identité
   disparaît) et `delete` (compte sans historique). Les deux écrivent au journal **sans**
   e-mail ni téléphone. Les inscriptions et noms d'équipe sont mis à jour dans la transaction.
-- **Secrets** : `RESEND_API_KEY`, clés VAPID Web Push et `BOOTSTRAP_ADMIN_EMAIL` vivent dans
+- **Secrets** : `DATA_ENCRYPTION_KEY`, `BREVO_API_KEY`, clés VAPID Web Push vivent dans
   les secrets du site, jamais dans le dépôt ni dans les assets.
 - **En-têtes** : CSP stricte servie par le Worker (plus de `_headers` dépendant de
   l'hébergeur), `no-store` sur les réponses personnalisées, `isSameOriginRequest` sur toutes
@@ -234,7 +234,7 @@ de terrain d'essai (données de démonstration) sans jamais toucher au site du c
 4. **Réconciliation** : un script recalcule les classements des tournois terminés en v2 et
    les compare à ceux de la v1. Écart non nul = on ne bascule pas.
 5. **Bascule** : `sites_set_published` sur production, v1 conservée en lecture seule 30 jours
-   (le dossier `isolate/` du dépôt parent contient déjà un build statique utilisable comme
+   (le dossier `archive/v1/isolate/` contient déjà un build statique utilisable comme
    archive), retour arrière possible en réactivant les écritures v1.
 
 ## 10. Risques et parades

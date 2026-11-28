@@ -130,7 +130,7 @@ colonnes chiffrées.
 
 ```bash
 npm run key:generate   # écrit DATA_ENCRYPTION_KEY dans .dev.vars (non versionné)
-npm run db:migrate     # 0001 puis 0002 (email_index)
+npm run db:migrate     # 0001 à 0004 : schéma, index de chiffrement, sécurité, compteurs
 npm run db:encrypt     # chiffre les lignes existantes, vérifie qu'il ne reste rien en clair
 npm run db:seed        # jeu de démonstration, déjà chiffré
 ```
@@ -173,7 +173,6 @@ La perdre revient à perdre les e-mails, téléphones et contacts : le reste du 
 | --- | --- |
 | Limitation des tentatives : 5 échecs par couple (compte, IP) et 30 par IP sur 15 min — **jamais de blocage du compte seul** | `src/lib/rate-limit.ts`, `actions/auth.ts` |
 | Compteurs agrégés par fenêtre (une ligne par clé et par fenêtre) | migration `0004` |
-| Amorçage D1 : route `POST /api/bootstrap`, jeton en temps constant, inactive une fois la base amorcée | `src/app/api/bootstrap/route.ts` |
 | Événement `blocked` : un seul par fenêtre et par attaquant | `security_events`, migration `0003` |
 | Comparaison à temps constant même pour un compte inexistant | `src/lib/auth.ts` |
 | Vérification de l'origine des mutations | `src/lib/security.ts` + contrôle natif des server actions Next |

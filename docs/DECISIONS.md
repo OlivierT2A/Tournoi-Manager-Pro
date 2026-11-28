@@ -44,7 +44,7 @@ migrer, aucune revendication de fiche à gérer.
 
 **Décision.** Aucune donnée v1 n'est importée. Le référentiel (clubs, joueurs, gymnases)
 est saisi dans la v2. La v1 reste consultable en lecture comme archive du palmarès, son
-code est conservé tel quel (dépôt parent, historique git intact).
+code est conservé tel quel (archivé dans `archive/v1/`, historique git intact).
 
 **Conséquence.** Pas de script d'import, pas de table de correspondance d'identifiants,
 pas de gel de la v1. Les `id` de la v2 sont des UUID générés par l'application.
