@@ -1,5 +1,15 @@
 apply plugin: 'com.android.application'
 
+// Signature de diffusion : les valeurs viennent de `android/keystore.properties`
+// (ignoré par Git) ou, en CI, des variables CBAB_KEYSTORE*, jamais du dépôt.
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+def releaseStorePath = System.getenv("CBAB_KEYSTORE") ?: keystoreProperties.getProperty("storeFile")
+def hasReleaseKey = releaseStorePath != null && file(releaseStorePath).exists()
+
 android {
     namespace = "fr.cbab.tournois"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +17,10 @@ android {
         applicationId "fr.cbab.tournois"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // 1.1.0 / code 2 : Android et le Play Store n'acceptent une nouvelle
+        // version que si le code augmente ET si la signature est identique.
+        versionCode 2
+        versionName "1.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,10 +28,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (hasReleaseKey) {
+                storeFile file(releaseStorePath)
+                storePassword System.getenv("CBAB_KEYSTORE_PASSWORD") ?: keystoreProperties.getProperty("storePassword")
+                keyAlias System.getenv("CBAB_KEY_ALIAS") ?: keystoreProperties.getProperty("keyAlias")
+                keyPassword System.getenv("CBAB_KEY_PASSWORD") ?: keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (hasReleaseKey) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

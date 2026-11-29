@@ -72,3 +72,14 @@ if (hasLadder) {
   executeFile("db/migrations/0005_defi.sql");
   console.log("0005_defi.sql : appliquée.");
 }
+
+// 0006 ajoute les jetons push FCM des appareils Android.
+const pushTables = executeJson(
+  "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'push_tokens'",
+);
+if (pushTables.length > 0) {
+  console.log("0006_push.sql : déjà appliquée (push_tokens présent).");
+} else {
+  executeFile("db/migrations/0006_push.sql");
+  console.log("0006_push.sql : appliquée.");
+}

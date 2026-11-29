@@ -83,9 +83,65 @@ rappelle de définir la variable : pas d'écran blanc silencieux.
 
 - Pas de fonctionnement hors-ligne des écrans : l'application lit la base à chaque
   affichage. La page hors-ligne de la PWA reste le seul repli.
-- Pas de notification push native : c'est la PWA (Web Push) qui portera les alertes, ou un
-  branchement FCM plus tard.
+- Notifications push natives : le branchement FCM est en place (voir plus bas), mais il
+  reste **inactif** tant que le compte Firebase du club n'est pas renseigné.
 - Pas de mode sombre forcé ni de verrou biométrique : à décider après la première saison.
+
+## Signature de diffusion
+
+La version publiée doit être signée par la **même clé** à chaque fois, et son
+`versionCode` doit augmenter : c'est la seule façon qu'Android (et le Play Store)
+reconnaisse une **mise à jour** au lieu de refuser l'installation.
+
+| Élément | Valeur |
+| --- | --- |
+| Application | `fr.cbab.tournois` |
+| Version | `1.1.0` (`versionCode 2`) |
+| Alias de clé | `cbab` |
+| Clé | `android/app/cbab-release.jks` (ignorée par Git) |
+| Mots de passe | `android/keystore.properties` (ignoré par Git) |
+| Empreinte SHA-256 | voir `.secrets/android-signing.txt` |
+
+Le fichier `keystore.properties` contient `storeFile`, `storePassword`, `keyAlias` et
+`keyPassword`. En CI, les mêmes valeurs passent par les variables `CBAB_KEYSTORE`,
+`CBAB_KEYSTORE_PASSWORD`, `CBAB_KEY_ALIAS` et `CBAB_KEY_PASSWORD` : aucun secret n'a
+besoin d'entrer dans le dépôt.
+
+```bash
+cd android
+./gradlew assembleRelease   # APK signé, installable directement
+./gradlew bundleRelease     # AAB signé, pour le Play Store
+```
+
+**Règle à ne jamais oublier** : pour une nouvelle version, incrémenter `versionCode`
+(3, 4, …) et conserver la même clé. Perdre la clé condamne l'application à être
+désinstallée puis réinstallée sous un autre identifiant.
+
+## Notifications push (FCM)
+
+La coque charge le site déployé : le Web Push de la PWA n'y existe pas (Android WebView),
+il faut donc **Firebase Cloud Messaging**. Le code est déjà là :
+
+| Morceau | Fichier |
+| --- | --- |
+| Enregistrement du jeton côté app | `src/components/push-native.tsx` |
+| Route d'enregistrement | `src/app/api/push/route.ts` |
+| Envoi FCM (HTTP v1) | `src/lib/push.ts` |
+| Table des jetons | `push_tokens` (migration `0006_push.sql`) |
+
+### Ce qu'il reste à faire (une seule fois, par le club)
+
+1. **Créer le projet Firebase** (console Firebase) et y ajouter une application Android
+   `fr.cbab.tournois`.
+2. **Télécharger `google-services.json`** et le poser dans `android/app/` (ignoré par Git).
+3. Dans Firebase → Paramètres du projet → **Comptes de service**, générer une clé JSON.
+   La ranger dans **Sites → Secrets** sous le nom `FCM_SERVICE_ACCOUNT` (le contenu JSON
+   complet, sur une seule ligne).
+4. Recompiler (`./gradlew assembleRelease`) : la notification arrive même application
+   fermée.
+
+Tant que ces étapes ne sont pas faites, l'application fonctionne normalement et la cloche
+in-app reste la source de vérité ; `notifications.push_status` vaut alors `skipped`.
 
 ## Vérifié / non vérifié
 
@@ -97,6 +153,11 @@ dans `assets/capacitor.config.json`. L'APK de test est copié dans
 `artifacts/cbab-tournois-2026-11-28-debug.apk` (ignoré par Git), signé par la clé de
 débogage : il s'installe sur un téléphone pour recette, pas pour le Play Store.
 
+**Vérifié le 29 novembre 2026** : build release **signé** (`assembleRelease` et
+`bundleRelease`), `apksigner` confirme la clé `CN=CBAB Tournois` (SHA-256
+`01e063b2…1851d`), `aapt2` confirme `versionCode 2` / `versionName 1.1.0` et la permission
+`POST_NOTIFICATIONS`. La coque inclut le module FCM.
+
 **Non vérifié** : aucune installation sur un téléphone réel ni rendu de la coque
-(WebView, clavier, retour arrière), et pas de build release signé : il faut un keystore et
-un compte Play Console pour publier.
+(WebView, clavier, retour arrière) ; l'envoi push réel attend le compte Firebase du club
+(voir ci-dessus).

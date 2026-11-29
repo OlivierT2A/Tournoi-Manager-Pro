@@ -7,6 +7,7 @@ import { id, row, write } from "@/lib/db";
 import { encryptField } from "@/lib/crypto";
 import { getTournament, myRegistration, listRegistrations } from "@/lib/queries";
 import { parseSettings } from "@/domain/types";
+import { pushStatusOf, sendPushToUsers } from "@/lib/push";
 
 export async function registerToTournament(formData: FormData): Promise<void> {
   const viewer = await requireViewer();
@@ -35,23 +36,31 @@ export async function registerToTournament(formData: FormData): Promise<void> {
     [id("reg"), tournamentId, viewer.id, viewer.name, status, viewer.id, now],
   );
 
+  const notificationId = id("ntf");
+  const noticeTitle =
+    status === "waitlist" ? "Inscription en liste d'attente" : "Inscription enregistrée";
+  const noticeBody =
+    status === "waitlist"
+      ? `Le tournoi ${tournament.name} est complet : vous êtes en liste d'attente.`
+      : status === "pending"
+        ? `Votre demande pour ${tournament.name} attend la validation d'un organisateur.`
+        : `Vous êtes inscrit à ${tournament.name}.`;
   await write(
     `INSERT INTO notifications (id, user_id, kind, title, body, tournament_id, tournament_name, created_at)
      VALUES (?, ?, 'registration', ?, ?, ?, ?, ?)`,
-    [
-      id("ntf"),
-      viewer.id,
-      status === "waitlist" ? "Inscription en liste d'attente" : "Inscription enregistrée",
-      status === "waitlist"
-        ? `Le tournoi ${tournament.name} est complet : vous êtes en liste d'attente.`
-        : status === "pending"
-          ? `Votre demande pour ${tournament.name} attend la validation d'un organisateur.`
-          : `Vous êtes inscrit à ${tournament.name}.`,
-      tournamentId,
-      tournament.name,
-      now,
-    ],
+    [notificationId, viewer.id, noticeTitle, noticeBody, tournamentId, tournament.name, now],
   );
+  const pushOutcome = await sendPushToUsers([viewer.id], {
+    title: noticeTitle,
+    body: noticeBody,
+    url: `/tournois/${tournamentId}`,
+  });
+  if (pushOutcome !== "skipped") {
+    await write("UPDATE notifications SET push_status = ? WHERE id = ?", [
+      pushStatusOf(pushOutcome),
+      notificationId,
+    ]);
+  }
 
   await write(
     `INSERT INTO audit_logs (id, actor_id, actor_name, action, target_type, target_id, target_label, summary, created_at)

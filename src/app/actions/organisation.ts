@@ -20,6 +20,7 @@ import {
 } from "@/domain/draw";
 import { getTournament, listMatches, listRegistrations, type RegistrationRecord } from "@/lib/queries";
 import { parseDateInput } from "@/lib/format";
+import { pushStatusOf, sendPushToUsers } from "@/lib/push";
 
 /* -------------------------------------------------------------------------- */
 /*                                  Garde-fous                                */
@@ -385,23 +386,35 @@ export async function decideRegistration(formData: FormData): Promise<void> {
     "UPDATE registrations SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
     [decision, viewer.id, Date.now(), registrationId],
   );
+  const notificationId = id("ntf");
+  const noticeTitle =
+    decision === "confirmed"
+      ? "Inscription confirmée"
+      : decision === "waitlist"
+        ? "Inscription en liste d'attente"
+        : "Inscription annulée";
+  const noticeBody =
+    decision === "confirmed"
+      ? `Votre inscription à ${tournament.name} est confirmée.`
+      : decision === "waitlist"
+        ? `Le tournoi ${tournament.name} est complet : vous êtes en liste d'attente.`
+        : `Votre inscription à ${tournament.name} a été annulée par l'organisation.`;
   await write(
     `INSERT INTO notifications (id, user_id, kind, title, body, tournament_id, tournament_name, created_at)
      VALUES (?, ?, 'registration', ?, ?, ?, ?, ?)`,
-    [
-      id("ntf"),
-      registration.user_id,
-      decision === "confirmed" ? "Inscription confirmée" : decision === "waitlist" ? "Inscription en liste d'attente" : "Inscription annulée",
-      decision === "confirmed"
-        ? `Votre inscription à ${tournament.name} est confirmée.`
-        : decision === "waitlist"
-          ? `Le tournoi ${tournament.name} est complet : vous êtes en liste d'attente.`
-          : `Votre inscription à ${tournament.name} a été annulée par l'organisation.`,
-      tournamentId,
-      tournament.name,
-      Date.now(),
-    ],
+    [notificationId, registration.user_id, noticeTitle, noticeBody, tournamentId, tournament.name, Date.now()],
   );
+  const pushOutcome = await sendPushToUsers([registration.user_id], {
+    title: noticeTitle,
+    body: noticeBody,
+    url: `/tournois/${tournamentId}`,
+  });
+  if (pushOutcome !== "skipped") {
+    await write("UPDATE notifications SET push_status = ? WHERE id = ?", [
+      pushStatusOf(pushOutcome),
+      notificationId,
+    ]);
+  }
 
   revalidatePath(`/organisation/tournois/${tournamentId}`);
   redirect(`/organisation/tournois/${tournamentId}?inscription=${decision}`);
@@ -655,6 +668,16 @@ export async function createAnnouncement(formData: FormData): Promise<void> {
   }
 
   await db.batch(statements);
+  const pushOutcome = await sendPushToUsers(
+    recipients.map((recipient) => recipient.user_id),
+    { title: `${tournament.name} — ${title}`, body, url: `/tournois/${tournamentId}` },
+  );
+  if (pushOutcome !== "skipped") {
+    await write("UPDATE notifications SET push_status = ? WHERE announcement_id = ?", [
+      pushStatusOf(pushOutcome),
+      announcementId,
+    ]);
+  }
   await log(viewer, "announcement.create", "tournament", tournamentId, tournament.name, `Annonce « ${title} »`);
   revalidatePath(`/organisation/tournois/${tournamentId}`);
   redirect(`/organisation/tournois/${tournamentId}?annonce=ok`);

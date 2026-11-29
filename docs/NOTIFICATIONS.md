@@ -10,6 +10,7 @@ les canaux externes ne sont que des copies poussées vers le joueur.
 | E-mail — Brevo | 0 € (300 envois/jour) | convocations, annonces, comptes créés | P3 |
 | WhatsApp — lien direct | 0 € | l'organisateur envoie depuis son propre WhatsApp | P3 |
 | WhatsApp — Cloud API | ~0,03 €/message (France), 1 000 gratuits/mois | envoi automatique aux joueurs ayant accepté | option P5 |
+| Push natif Android — FCM | 0 € | alerte instantanée dans l'application | livré |
 | Web Push — PWA | 0 € | alerte instantanée sur téléphone | P5 |
 
 ## E-mail : Brevo
@@ -142,8 +143,24 @@ suspension. Un tournoi annulé par un numéro banni coûte plus cher que 1 $ de 
 
 - `notifications` : journal in-app, avec `push_status` pour le Web Push.
 - `email_outbox` : file Brevo (statuts `pending`, `sent`, `failed`, `skipped`).
-- `push_devices` : abonnements Web Push (PWA) et jetons Expo si un jour l'app native
-  en a besoin.
+- `push_tokens` : jetons FCM des appareils Android (migration `0006_push.sql`), écrits par
+  `src/app/api/push/route.ts` et lus par `src/lib/push.ts`.
+- `push_devices` : réservé aux abonnements Web Push (PWA) ; inutilisé pour l'instant.
+
+## Push natif Android (FCM)
+
+L'application Android (coque Capacitor) ne peut pas utiliser le Web Push : Android WebView
+ne l'implémente pas. Elle passe donc par Firebase Cloud Messaging.
+
+- côté app : `src/components/push-native.tsx` demande l'autorisation, crée le canal
+  `cbab_tournois`, enregistre le jeton auprès de `/api/push` ;
+- côté serveur : `src/lib/push.ts` signe une assertion JWT avec le compte de service rangé
+  dans le secret `FCM_SERVICE_ACCOUNT`, puis appelle l'API HTTP v1 ;
+- chaque notification in-app déclenche aussi le push (inscription, décision, annonce,
+  match de défi) ; un jeton refusé par FCM (`UNREGISTERED`) est supprimé ;
+- sans compte Firebase, le statut est `skipped` et rien ne casse.
+
+Étapes de mise en service : voir [`docs/ANDROID.md`](ANDROID.md#notifications-push-fcm).
 
 La migration `0002` ajoutera, si l'option Cloud API est retenue :
 

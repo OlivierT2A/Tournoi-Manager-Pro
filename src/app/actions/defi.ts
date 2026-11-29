@@ -15,6 +15,7 @@ import { requireViewer, type Viewer } from "@/lib/auth";
 import { getDb, id, row, rows, write } from "@/lib/db";
 import { canScoreTournament, isStaff } from "@/domain/permissions";
 import { parseSettings, type TournamentSettings } from "@/domain/types";
+import { sendPushToUsers } from "@/lib/push";
 import {
   isDefiLadder,
   ladderAcceptsGender,
@@ -97,6 +98,11 @@ async function notify(
       ),
     ),
   );
+  await sendPushToUsers(unique, {
+    title,
+    body,
+    url: `/tournois/${tournament.id}`,
+  });
 }
 
 async function log(viewer: Viewer, action: string, targetId: string, summary: string): Promise<void> {
