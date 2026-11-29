@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_DEFI_LADDERS, DEFI_LADDERS } from "./defi";
 
 /* -------------------------------------------------------------------------- */
 /*                                   Rôles                                    */
@@ -29,14 +30,15 @@ export const FORMAT_LABELS: Record<TournamentFormat, string> = {
   classic: "Poules et tableau",
   timed: "Ronde continue",
   interclub: "Rencontre par équipes",
-  championship: "Championnat",
+  championship: "Défi",
 };
 
 export const FORMAT_HINTS: Record<TournamentFormat, string> = {
   classic: "Des poules, puis un tableau final pour les qualifiés.",
   timed: "Les joueurs entrent et sortent au fil du créneau, paires reformées à chaque ronde.",
   interclub: "Deux équipes s'affrontent sur plusieurs matchs (simple, double, mixte).",
-  championship: "Un classement qui se construit match après match, toute l'année.",
+  championship:
+    "On forme une équipe, on défie une autre équipe, le classement se met à jour. Un ou plusieurs tableaux (simple/double, open, hommes, dames).",
 };
 
 export const TOURNAMENT_STATUSES = ["draft", "open", "running", "finished"] as const;
@@ -91,6 +93,8 @@ export const settingsSchema = z.object({
   interclubWin: z.number().default(3),
   interclubDraw: z.number().default(2),
   interclubLoss: z.number().default(1),
+  /** Tableaux ouverts dans un tournoi au format Défi (six combinaisons possibles). */
+  defiLadders: z.array(z.enum(DEFI_LADDERS)).default([...DEFAULT_DEFI_LADDERS]),
 });
 
 export type TournamentSettings = z.output<typeof settingsSchema>;

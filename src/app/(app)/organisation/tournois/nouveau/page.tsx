@@ -4,6 +4,12 @@ import { requireStaff } from "@/lib/auth";
 import { rows } from "@/lib/db";
 import { createTournament } from "@/app/actions/organisation";
 import { DISCIPLINE_LABELS, DISCIPLINES, FORMATS, FORMAT_HINTS, FORMAT_LABELS } from "@/domain/types";
+import {
+  DEFAULT_DEFI_LADDERS,
+  DEFI_LADDERS,
+  DEFI_LADDER_HINTS,
+  DEFI_LADDER_LABELS,
+} from "@/domain/defi";
 
 const ERRORS: Record<string, string> = {
   nom: "Donnez un nom au tournoi (deux caractères minimum).",
@@ -106,6 +112,31 @@ export default async function NouveauTournoiPage({
               <input type="checkbox" name="scoreEntry" value="players" className="h-4 w-4" />
               Laisser les joueurs proposer leur score (confirmation de l'adversaire)
             </label>
+          </div>
+
+          <div className="mt-5 rounded-xl border border-line bg-canvas p-4">
+            <div className="text-[13px] font-semibold">Tableaux du mode Défi</div>
+            <p className="mt-1 text-xs text-muted">
+              Utilisés quand le format est « Défi » : cochez les tableaux que ce tournoi ouvre. Chacun a son propre
+              classement.
+            </p>
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              {DEFI_LADDERS.map((ladder) => (
+                <label key={ladder} className="flex items-start gap-2 text-[13.5px]">
+                  <input
+                    type="checkbox"
+                    name="ladders"
+                    value={ladder}
+                    defaultChecked={DEFAULT_DEFI_LADDERS.includes(ladder)}
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                  />
+                  <span>
+                    <span className="font-medium">{DEFI_LADDER_LABELS[ladder]}</span>
+                    <span className="block text-xs text-muted">{DEFI_LADDER_HINTS[ladder]}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
           </div>
 
           <Advanced>

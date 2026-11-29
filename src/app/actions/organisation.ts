@@ -9,6 +9,7 @@ import { isManager, isStaff, canManageTournament, canScoreTournament } from "@/d
 import { DEFAULT_SETTINGS, parseSettings, settingsSchema, type TournamentSettings } from "@/domain/types";
 import { clampInt, cleanText } from "@/lib/security";
 import { effectiveWeight, DEFAULT_LEVEL_GRID } from "@/domain/badminton";
+import { DEFAULT_DEFI_LADDERS, normalizeDefiLadders } from "@/domain/defi";
 import {
   distributeIntoPools,
   formEntries,
@@ -126,8 +127,14 @@ export async function createTournament(formData: FormData): Promise<void> {
     pointsPerSet: clampInt(formData.get("pointsPerSet"), 1, 30, 21),
     roundCount: clampInt(formData.get("roundCount"), 1, 12, 6),
     pairsRotation: formData.get("pairsRotation") === "fixed" ? "fixed" : "rotating",
+    defiLadders: normalizeDefiLadders(formData.getAll("ladders")),
   });
   const numericSettings: TournamentSettings = parsedSettings.success ? parsedSettings.data : DEFAULT_SETTINGS;
+  // Un défi sans tableau coché retombe sur les deux tableaux ouverts : mieux
+  // vaut un tournoi jouable qu'un écran vide.
+  if (numericSettings.format === "championship" && numericSettings.defiLadders.length === 0) {
+    numericSettings.defiLadders = [...DEFAULT_DEFI_LADDERS];
+  }
 
   const tournamentId = id("trn");
   const now = Date.now();

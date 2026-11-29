@@ -62,3 +62,13 @@ if (counters.length > 0) {
   executeFile("db/migrations/0004_login_counters.sql");
   console.log("0004_login_counters.sql : appliquée.");
 }
+
+// 0005 ajoute les tableaux de défi : la colonne et la table arrivent ensemble.
+const entryColumns = executeJson("PRAGMA table_info(entries)");
+const hasLadder = entryColumns.some((column) => column.name === "league_ladder");
+if (hasLadder) {
+  console.log("0005_defi.sql : déjà appliquée (entries.league_ladder présent).");
+} else {
+  executeFile("db/migrations/0005_defi.sql");
+  console.log("0005_defi.sql : appliquée.");
+}

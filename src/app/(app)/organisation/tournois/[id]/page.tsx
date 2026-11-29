@@ -4,7 +4,7 @@ import { Badge, Card, CardBody, EmptyState, Field, Notice, PageHeader, SectionTi
 import { requireStaff } from "@/lib/auth";
 import { rows } from "@/lib/db";
 import { formatDate, formatTime } from "@/lib/format";
-import { DISCIPLINE_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
+import { DISCIPLINE_LABELS, FORMAT_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
 import { computeStandings, poolLabel } from "@/domain/draw";
 import { getTournament, listEntries, listMatches, listRegistrations } from "@/lib/queries";
 import {
@@ -17,6 +17,7 @@ import {
   setTournamentStatus,
   startMatch,
 } from "@/app/actions/organisation";
+import { DefiPanel } from "@/components/defi-panel";
 
 const MESSAGES: Record<string, string> = {
   ok: "Structure générée : les matchs sont prêts.",
@@ -41,7 +42,7 @@ export default async function ManageTournamentPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  await requireStaff();
+  const viewer = await requireStaff();
   const { id } = await params;
   const query = await searchParams;
   const tournament = await getTournament(id);
@@ -74,7 +75,7 @@ export default async function ManageTournamentPage({
     <div>
       <PageHeader
         title={tournament.name}
-        subtitle={`${formatDate(tournament.start_date)}${tournament.venue_name ? ` · ${tournament.venue_name}` : ""} · ${DISCIPLINE_LABELS[settings.discipline]}`}
+        subtitle={`${formatDate(tournament.start_date)}${tournament.venue_name ? ` · ${tournament.venue_name}` : ""} · ${settings.format === "championship" ? FORMAT_LABELS.championship : DISCIPLINE_LABELS[settings.discipline]}`}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={tournament.status === "running" ? "ok" : "accent"}>{STATUS_LABELS[tournament.status]}</Badge>
@@ -208,6 +209,21 @@ export default async function ManageTournamentPage({
         )}
       </Card>
 
+      {tournament.format === "championship" ? (
+        <>
+          <SectionTitle>Défis</SectionTitle>
+          <DefiPanel
+            tournamentId={tournament.id}
+            tournamentName={tournament.name}
+            settings={settings}
+            viewer={viewer}
+            staff
+            returnTo={`/organisation/tournois/${tournament.id}`}
+            feedback={query.defi}
+          />
+        </>
+      ) : (
+      <>
       <SectionTitle>Structure et matchs</SectionTitle>
       {tournament.structure_generated === 0 ? (
         <Card>
@@ -345,6 +361,8 @@ export default async function ManageTournamentPage({
             </div>
           ) : null}
         </>
+      )}
+      </>
       )}
 
       <SectionTitle>Annonce aux inscrits</SectionTitle>

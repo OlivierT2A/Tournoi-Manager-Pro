@@ -3,10 +3,11 @@ import { notFound } from "next/navigation";
 import { Badge, Card, CardBody, EmptyState, Notice, PageHeader, SectionTitle } from "@/components/ui";
 import { requireViewer } from "@/lib/auth";
 import { formatDate, formatTime } from "@/lib/format";
-import { DISCIPLINE_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
+import { DISCIPLINE_LABELS, FORMAT_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
 import { computeStandings, poolLabel } from "@/domain/draw";
 import { getTournament, listEntries, listMatches, listRegistrations, myRegistration } from "@/lib/queries";
 import { cancelRegistration, registerToTournament } from "@/app/actions/player";
+import { DefiPanel } from "@/components/defi-panel";
 
 const MESSAGES: Record<string, string> = {
   ok: "Votre inscription est enregistrée.",
@@ -18,7 +19,7 @@ export default async function TournamentPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ inscription?: string }>;
+  searchParams: Promise<{ inscription?: string; defi?: string }>;
 }) {
   const viewer = await requireViewer();
   const { id } = await params;
@@ -97,13 +98,17 @@ export default async function TournamentPage({
 
         <CardBody>
           <div className="text-[13px] text-muted">Format</div>
-          <div className="mt-2 text-[15px] font-semibold">{DISCIPLINE_LABELS[settings.discipline]}</div>
+          <div className="mt-2 text-[15px] font-semibold">
+            {tournament.format === "championship" ? FORMAT_LABELS.championship : DISCIPLINE_LABELS[settings.discipline]}
+          </div>
           <div className="mt-1 text-[13px] text-muted">
             {settings.hasPools && tournament.format === "classic"
               ? `${settings.poolCount} poules · ${settings.qualifiersPerPool} qualifiés par poule`
               : tournament.format === "timed"
                 ? `${settings.roundCount} rondes · paires ${settings.pairsRotation === "rotating" ? "reformées" : "fixes"}`
-                : "Format sans poules"}
+                : tournament.format === "championship"
+                  ? `${settings.defiLadders.length} tableau${settings.defiLadders.length > 1 ? "x" : ""} de défi · équipes éphémères`
+                  : "Format sans poules"}
           </div>
           <div className="mt-2.5 flex flex-wrap gap-2">
             <Badge>{registrations.filter((entry) => entry.status === "confirmed").length} inscrits</Badge>
@@ -119,7 +124,19 @@ export default async function TournamentPage({
         </div>
       ) : null}
 
-      {entries.length === 0 ? (
+      {tournament.format === "championship" ? (
+        <div className="mt-6">
+          <DefiPanel
+            tournamentId={tournament.id}
+            tournamentName={tournament.name}
+            settings={settings}
+            viewer={viewer}
+            staff={false}
+            returnTo={`/tournois/${tournament.id}`}
+            feedback={query.defi}
+          />
+        </div>
+      ) : entries.length === 0 ? (
         <div className="mt-6">
           <Card>
             <EmptyState

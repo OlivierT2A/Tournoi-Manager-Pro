@@ -137,6 +137,7 @@ export type MatchRecord = {
   pending_score_b: number | null;
   pending_side: "A" | "B" | null;
   pending_by: string | null;
+  discipline: string | null;
 };
 
 export async function listMatches(tournamentId: string): Promise<MatchRecord[]> {
