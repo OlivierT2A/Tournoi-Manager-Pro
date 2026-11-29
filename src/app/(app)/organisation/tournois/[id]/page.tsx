@@ -20,6 +20,7 @@ import {
 } from "@/app/actions/organisation";
 import { DefiPanel } from "@/components/defi-panel";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { canManageTournament, isManager } from "@/domain/permissions";
 
 const MESSAGES: Record<string, string> = {
   ok: "Structure générée : les matchs sont prêts.",
@@ -35,6 +36,8 @@ const ERRORS: Record<string, string> = {
   annonce: "Le titre et le message sont obligatoires.",
   introuvable: "Élément introuvable.",
   joueur: "Joueur introuvable.",
+  complet: "Le tournoi est complet : augmentez le plafond de joueurs pour inscrire quelqu'un de plus.",
+  verrouille: "Des matchs ont déjà été lancés ou joués : les réglages du tournoi ne sont plus modifiables.",
 };
 
 export default async function ManageTournamentPage({
@@ -69,6 +72,10 @@ export default async function ManageTournamentPage({
   const timedRounds = [...new Set(matches.filter((match) => match.phase === "timed").map((match) => match.round))].sort(
     (a, b) => a - b,
   );
+  const matchesStarted = matches.some((match) => match.status !== "scheduled");
+  const canManage =
+    isManager(viewer.role) &&
+    canManageTournament({ role: viewer.role, clubId: viewer.clubId }, tournament.club_id);
 
   const message = Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
   const error = Object.entries(ERRORS).find(([key]) => query[key])?.[1];
@@ -81,6 +88,11 @@ export default async function ManageTournamentPage({
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={tournament.status === "running" ? "ok" : "accent"}>{STATUS_LABELS[tournament.status]}</Badge>
+            {canManage ? (
+              <Link href={`/organisation/tournois/${tournament.id}/modifier`} className="btn-ghost">
+                {matchesStarted ? "Réglages figés" : "Modifier"}
+              </Link>
+            ) : null}
             <Link href={`/tournois/${tournament.id}`} className="btn-ghost">
               Vue joueur
             </Link>
@@ -396,11 +408,17 @@ export default async function ManageTournamentPage({
               disparaissent aussi de l'espace des joueurs. Cette action est irréversible : pour garder l'historique,
               passez plutôt le tournoi en « Terminé ».
             </p>
+            {matchesStarted ? (
+              <p className="mt-2 text-[13px] leading-relaxed text-muted">
+                Des matchs ont déjà été lancés ou joués : les réglages du tournoi ne sont plus modifiables, seule la
+                suppression reste possible.
+              </p>
+            ) : null}
           </div>
           <form action={deleteTournament}>
             <input type="hidden" name="tournamentId" value={tournament.id} />
             <ConfirmSubmit
-              className="inline-flex h-9 items-center rounded-lg border border-[#e8c4c0] bg-[#fdf1f0] px-3 text-[13px] font-semibold text-danger hover:bg-[#fbe4e1]"
+              className="btn-danger"
               message={`Supprimer définitivement « ${tournament.name} » ?\n\nInscriptions, matchs, tableaux, défis et annonces seront effacés. Cette action est irréversible.`}
             >
               Supprimer le tournoi

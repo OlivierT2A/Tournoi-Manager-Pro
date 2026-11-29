@@ -8,6 +8,7 @@ import { blindIndex, decryptField, encryptField } from "@/lib/crypto";
 import { isManager, isStaff, canManageTournament, canScoreTournament } from "@/domain/permissions";
 import { DEFAULT_SETTINGS, parseSettings, settingsSchema, type TournamentSettings } from "@/domain/types";
 import { clampInt, cleanText } from "@/lib/security";
+import { capacityIssue } from "@/domain/capacity";
 import { effectiveWeight, DEFAULT_LEVEL_GRID } from "@/domain/badminton";
 import { DEFAULT_DEFI_LADDERS, normalizeDefiLadders } from "@/domain/defi";
 import {
@@ -137,6 +138,14 @@ export async function createTournament(formData: FormData): Promise<void> {
     numericSettings.defiLadders = [...DEFAULT_DEFI_LADDERS];
   }
 
+  const maxParticipants = maxParticipantsRaw ? clampInt(formData.get("maxParticipants"), 2, 256, 40) : null;
+  const capacity = capacityIssue(numericSettings, maxParticipants);
+  if (capacity) {
+    redirect(
+      `/organisation/tournois/nouveau?erreur=plafond&plafond=${maxParticipants ?? 0}&unite=${capacity.unit}&minimum=${capacity.minimum}`,
+    );
+  }
+
   const tournamentId = id("trn");
   const now = Date.now();
   await write(
@@ -152,7 +161,7 @@ export async function createTournament(formData: FormData): Promise<void> {
       numericSettings.format,
       combinedDate(startDate, startTime),
       combinedDate(startDate, startTime),
-      maxParticipantsRaw ? clampInt(formData.get("maxParticipants"), 1, 500, 40) : null,
+      maxParticipants,
       JSON.stringify(numericSettings),
       viewer.id,
       now,
@@ -163,6 +172,109 @@ export async function createTournament(formData: FormData): Promise<void> {
   await log(viewer, "tournament.create", "tournament", tournamentId, name, `Création du tournoi ${name}`);
   revalidatePath("/organisation/tournois");
   redirect(`/organisation/tournois/${tournamentId}`);
+}
+
+/** Les matchs ont-ils commencé ? Tant qu'aucun n'est lancé, la fiche reste modifiable. */
+async function matchesStarted(tournamentId: string): Promise<boolean> {
+  const found = await row<{ total: number }>(
+    `SELECT COUNT(*) AS total FROM matches
+      WHERE tournament_id = ? AND (status IN ('running', 'finished') OR started_at IS NOT NULL)`,
+    [tournamentId],
+  );
+  return (found?.total ?? 0) > 0;
+}
+
+/**
+ * Modification d'un tournoi pendant la phase d'inscription. Dès qu'un match est
+ * lancé ou terminé, la fiche est verrouillée : seuls la suppression et les
+ * gestes de terrain restent possibles, car les tableaux existants dépendent des
+ * réglages enregistrés.
+ */
+export async function updateTournament(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const tournamentId = String(formData.get("tournamentId") ?? "");
+  const tournament = await assertTournament(tournamentId, viewer);
+  const back = `/organisation/tournois/${tournamentId}/modifier`;
+
+  if (await matchesStarted(tournamentId)) redirect(`${back}?erreur=verrouille`);
+
+  const name = cleanText(formData.get("name"), 120);
+  if (name.length < 2) redirect(`${back}?erreur=nom`);
+
+  const description = cleanText(formData.get("description"), 2000);
+  const venueId = cleanText(formData.get("venueId"), 80);
+  const startDate = String(formData.get("startDate") ?? "");
+  const startTime = String(formData.get("startTime") ?? "09:00");
+  const startsAt = combinedDate(startDate, startTime);
+  if (startsAt === null) redirect(`${back}?erreur=date`);
+
+  const previous = parseSettings(tournament.settings);
+  // Une structure déjà générée fige les réglages qui la décrivent ; le reste
+  // (nom, date, plafond, options d'inscription) reste modifiable.
+  const structureLocked = tournament.structure_generated === 1;
+  const parsed = settingsSchema.safeParse({
+    ...previous,
+    format: structureLocked ? previous.format : String(formData.get("format") ?? previous.format),
+    discipline: structureLocked ? previous.discipline : String(formData.get("discipline") ?? previous.discipline),
+    hasPools: structureLocked ? previous.hasPools : formData.get("hasPools") === "on",
+    poolCount: structureLocked ? previous.poolCount : clampInt(formData.get("poolCount"), 1, 16, previous.poolCount),
+    roundCount: structureLocked ? previous.roundCount : clampInt(formData.get("roundCount"), 1, 12, previous.roundCount),
+    pairsRotation: structureLocked
+      ? previous.pairsRotation
+      : formData.get("pairsRotation") === "fixed"
+        ? "fixed"
+        : "rotating",
+    courtCount: clampInt(formData.get("courtCount"), 1, 24, previous.courtCount),
+    registrationApproval: formData.get("registrationApproval") === "on",
+    scoreEntry: formData.get("scoreEntry") === "players" ? "players" : "officials",
+    pointsPerSet: clampInt(formData.get("pointsPerSet"), 1, 30, previous.pointsPerSet),
+    defiLadders: structureLocked ? previous.defiLadders : normalizeDefiLadders(formData.getAll("ladders")),
+  });
+  const settings = parsed.success ? parsed.data : previous;
+  if (settings.format === "championship" && settings.defiLadders.length === 0) {
+    settings.defiLadders = [...DEFAULT_DEFI_LADDERS];
+  }
+
+  const maxRaw = String(formData.get("maxParticipants") ?? "").trim();
+  const maxParticipants = maxRaw ? clampInt(formData.get("maxParticipants"), 2, 256, 40) : null;
+
+  const registrations = await listRegistrations(tournamentId);
+  const confirmed = registrations.filter((registration) => registration.status === "confirmed").length;
+  if (maxParticipants !== null && maxParticipants < confirmed) {
+    redirect(`${back}?erreur=plafond-bas&confirmes=${confirmed}`);
+  }
+  const capacity = capacityIssue(settings, maxParticipants);
+  if (capacity) {
+    redirect(
+      `${back}?erreur=plafond&plafond=${maxParticipants ?? 0}&unite=${capacity.unit}&minimum=${capacity.minimum}`,
+    );
+  }
+
+  await write(
+    `UPDATE tournaments
+        SET name = ?, description = ?, venue_id = ?, format = ?, start_date = ?, end_date = ?,
+            max_participants = ?, settings = ?, updated_at = ?
+      WHERE id = ?`,
+    [
+      name,
+      description || null,
+      venueId || null,
+      settings.format,
+      startsAt,
+      startsAt,
+      maxParticipants,
+      JSON.stringify(settings),
+      Date.now(),
+      tournamentId,
+    ],
+  );
+
+  await log(viewer, "tournament.update", "tournament", tournamentId, name, `Modification du tournoi ${name}`);
+  revalidatePath("/organisation/tournois");
+  revalidatePath(`/organisation/tournois/${tournamentId}`);
+  revalidatePath("/tournois");
+  revalidatePath(`/tournois/${tournamentId}`);
+  redirect(`${back}?modifie=ok`);
 }
 
 export async function setTournamentStatus(formData: FormData): Promise<void> {
@@ -419,6 +531,17 @@ export async function decideRegistration(formData: FormData): Promise<void> {
   );
   if (!registration) redirect(`/organisation/tournois/${tournamentId}`);
 
+  // Confirmer une demande ne doit pas faire dépasser le plafond de joueurs.
+  if (decision === "confirmed" && tournament.max_participants !== null) {
+    const confirmedCount = await row<{ total: number }>(
+      "SELECT COUNT(*) AS total FROM registrations WHERE tournament_id = ? AND status = 'confirmed'",
+      [tournamentId],
+    );
+    if ((confirmedCount?.total ?? 0) >= tournament.max_participants) {
+      redirect(`/organisation/tournois/${tournamentId}?erreur=complet`);
+    }
+  }
+
   await write(
     "UPDATE registrations SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
     [decision, viewer.id, Date.now(), registrationId],
@@ -472,6 +595,15 @@ export async function addRegistrationByAdmin(formData: FormData): Promise<void> 
     [tournamentId, userId],
   );
   if (existing) redirect(`/organisation/tournois/${tournamentId}?erreur=deja`);
+
+  // Le plafond vaut aussi pour l'inscription faite par l'organisation.
+  const confirmed = await row<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM registrations WHERE tournament_id = ? AND status = 'confirmed'",
+    [tournamentId],
+  );
+  if (tournament.max_participants !== null && (confirmed?.total ?? 0) >= tournament.max_participants) {
+    redirect(`/organisation/tournois/${tournamentId}?erreur=complet`);
+  }
 
   await write(
     `INSERT INTO registrations (id, tournament_id, user_id, player_name, status, registered_by, created_at)
