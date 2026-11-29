@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Navigation } from "./nav";
 import { Avatar } from "./ui";
 import { NotificationBell } from "./notification-bell";
+import { AndroidAppBanner } from "./android-app-banner";
 import { ROLE_LABELS } from "@/domain/types";
 import type { Viewer } from "@/lib/auth";
 import { listNotifications, unreadNotifications } from "@/lib/queries";
@@ -41,6 +42,7 @@ export async function Shell({ viewer, children }: { viewer: Viewer; children: Re
         </header>
 
         <main className="mx-auto w-full max-w-[1040px] px-4 pb-28 pt-6 md:px-7 md:pb-20 md:pt-8">
+          <AndroidAppBanner />
           {children}
         </main>
 

@@ -83,3 +83,14 @@ if (pushTables.length > 0) {
   executeFile("db/migrations/0006_push.sql");
   console.log("0006_push.sql : appliquée.");
 }
+
+// 0007 ajoute l'inscription tableau par tableau du mode Défi.
+const ladderRegistrations = executeJson(
+  "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'defi_ladder_registrations'",
+);
+if (ladderRegistrations.length > 0) {
+  console.log("0007_defi_ladder_registrations.sql : déjà appliquée (defi_ladder_registrations présent).");
+} else {
+  executeFile("db/migrations/0007_defi_ladder_registrations.sql");
+  console.log("0007_defi_ladder_registrations.sql : appliquée.");
+}

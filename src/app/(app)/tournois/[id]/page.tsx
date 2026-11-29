@@ -53,6 +53,15 @@ export default async function TournamentPage({
         </div>
       ) : null}
 
+      {tournament.format === "championship" ? (
+        <div className="mt-4">
+          <Notice tone="info">
+            L&apos;inscription au tournoi valide votre présence. Ensuite, chaque tableau s&apos;inscrit séparément,
+            plus bas : choisissez-en un ou plusieurs, vous n&apos;êtes pas obligé de les jouer tous.
+          </Notice>
+        </div>
+      ) : null}
+
       <div className="mt-5 grid gap-3.5 md:grid-cols-[1.4fr_1fr]">
         <CardBody>
           <div className="text-[13px] text-muted">Votre inscription</div>

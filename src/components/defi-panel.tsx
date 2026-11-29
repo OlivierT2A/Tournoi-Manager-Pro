@@ -2,7 +2,13 @@ import { Badge, Card, EmptyState, Notice } from "@/components/ui";
 import type { Viewer } from "@/lib/auth";
 import type { MatchRecord, RegistrationRecord } from "@/lib/queries";
 import { listRegistrations, listMatches } from "@/lib/queries";
-import { defiStandings, ensureDefiSchema, listDefiChallenges, listDefiTeams } from "@/lib/defi";
+import {
+  defiStandings,
+  ensureDefiSchema,
+  listDefiChallenges,
+  listDefiTeams,
+  listLadderRegistrations,
+} from "@/lib/defi";
 import type { TournamentSettings } from "@/domain/types";
 import {
   defiTeamStatusLabel,
@@ -18,6 +24,8 @@ import {
   challengeDefiTeam,
   createDefiMatch,
   formDefiTeam,
+  joinDefiLadder,
+  leaveDefiLadder,
   proposeDefiScore,
   respondDefiChallenge,
   respondDefiScore,
@@ -26,6 +34,8 @@ import {
 
 const MESSAGES: Record<string, string> = {
   equipe: "Équipe formée : elle attend un adversaire.",
+  inscritTableau: "Vous êtes inscrit à ce tableau.",
+  quitteTableau: "Vous êtes retiré de ce tableau.",
   dissoute: "Équipe dissoute.",
   defi: "Défi envoyé. L'équipe adverse doit l'accepter.",
   accepte: "Défi accepté : le match est prêt.",
@@ -143,11 +153,12 @@ export async function DefiPanel({
 }: DefiPanelProps) {
   await ensureDefiSchema();
   const ladders = normalizeDefiLadders(settings.defiLadders);
-  const [registrations, teams, challenges, matches] = await Promise.all([
+  const [registrations, teams, challenges, matches, ladderRegistrations] = await Promise.all([
     listRegistrations(tournamentId),
     listDefiTeams(tournamentId),
     listDefiChallenges(tournamentId),
     listMatches(tournamentId),
+    listLadderRegistrations(tournamentId),
   ]);
   const standings = await Promise.all(ladders.map((ladder) => defiStandings(tournamentId, ladder, settings)));
 
@@ -211,12 +222,20 @@ export async function DefiPanel({
           return null;
         };
         const isDoubles = ladderDiscipline(ladder) === "doubles";
+        const ladderRegistered = ladderRegistrations.filter((entry) => entry.ladder === ladder);
+        const registeredIds = new Set(ladderRegistered.map((entry) => entry.registrationId));
+        const iAmRegistered = myRegistration ? registeredIds.has(myRegistration.id) : false;
+        const partnerPool = confirmed.filter((registration) => registeredIds.has(registration.id));
+        const registeredNames = ladderRegistered
+          .map((entry) => confirmed.find((registration) => registration.id === entry.registrationId)?.player_name)
+          .filter((name): name is string => Boolean(name));
 
         return (
           <div key={ladder} className="mt-6">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-[15px] font-semibold">{ladderLabel(ladder)}</h2>
               <span className="text-[12.5px] text-muted">
+                {ladderRegistered.length} inscrit{ladderRegistered.length > 1 ? "s" : ""} au tableau ·{" "}
                 {activeTeams.length} équipe{activeTeams.length > 1 ? "s" : ""} active
                 {activeTeams.length > 1 ? "s" : ""} · {ladderMatches.filter((match) => match.status === "finished").length}{" "}
                 match{ladderMatches.filter((match) => match.status === "finished").length > 1 ? "s" : ""} joué
@@ -245,18 +264,47 @@ export async function DefiPanel({
                   ) : null}
                 </div>
               ) : myRegistration ? (
-                ladderAcceptsGender(ladder, myRegistration.gender) ? (
-                  <form action={formDefiTeam} className="flex flex-col gap-3">
+                !ladderAcceptsGender(ladder, myRegistration.gender) ? (
+                  <p className="text-[13px] text-muted">
+                    Votre profil ne correspond pas à ce tableau. Choisissez un tableau open ou mettez à jour votre sexe
+                    dans votre profil.
+                  </p>
+                ) : !iAmRegistered ? (
+                  <div className="flex flex-col gap-3">
+                    <div>
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-muted">
+                        Inscription au tableau
+                      </div>
+                      <p className="mt-1 text-[13px] text-muted">
+                        Vous n&apos;êtes pas inscrit à {ladderLabel(ladder)}. Chaque tableau s&apos;inscrit séparément :
+                        vous pouvez n&apos;en jouer qu&apos;un seul, ou plusieurs.
+                      </p>
+                    </div>
+                    <form action={joinDefiLadder}>
+                      {hidden(ladder)}
+                      <button type="submit" className="btn-primary">
+                        M&apos;inscrire à {ladderLabel(ladder)}
+                      </button>
+                    </form>
+                  </div>
+                ) : (
+                  <>
+                    <form action={formDefiTeam} className="flex flex-col gap-3">
                     {hidden(ladder)}
                     <div>
                       <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-muted">
-                        Former votre équipe
+                        Inscrit à {ladderLabel(ladder)}
                       </div>
                       <p className="mt-1 text-[13px] text-muted">
                         {isDoubles
-                          ? "Choisissez votre partenaire : l'équipe se dissout après le match."
+                          ? "Choisissez votre partenaire pour ce match : l'équipe se dissout après la rencontre."
                           : "En simple, vous jouez seul. L'équipe se dissout après le match."}
                       </p>
+                      {registeredNames.length > 0 ? (
+                        <p className="mt-1 text-[12px] text-muted">
+                          Inscrits : {registeredNames.join(", ")}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       {isDoubles ? (
@@ -264,19 +312,21 @@ export async function DefiPanel({
                           <option value="" disabled>
                             Choisir un partenaire
                           </option>
-                          <PartnerOptions registrations={confirmed} exclude={myRegistration.id} ladder={ladder} />
+                          <PartnerOptions registrations={partnerPool} exclude={myRegistration.id} ladder={ladder} />
                         </select>
                       ) : null}
                       <button type="submit" className="btn-primary">
                         Former l&apos;équipe
                       </button>
                     </div>
-                  </form>
-                ) : (
-                  <p className="text-[13px] text-muted">
-                    Votre profil ne correspond pas à ce tableau. Choisissez un tableau open ou mettez à jour votre sexe
-                    dans votre profil.
-                  </p>
+                    </form>
+                    <form action={leaveDefiLadder} className="mt-3">
+                      {hidden(ladder)}
+                      <button type="submit" className="btn-quiet text-danger">
+                        Se retirer du tableau
+                      </button>
+                    </form>
+                  </>
                 )
               ) : (
                 <p className="text-[13px] text-muted">

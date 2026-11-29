@@ -125,11 +125,12 @@ export default async function LoginPage({
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 py-3">
-          <span className="text-[12.5px] leading-relaxed text-muted">
-            Sur Android, installez l&apos;application du club.
-          </span>
-          <Link href="/telecharger" className="shrink-0 text-[12.5px] font-semibold text-accent-dark">
+        <div className="mt-4 rounded-xl border border-line bg-card px-4 py-3">
+          <p className="text-[13px] font-semibold">Application Android</p>
+          <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
+            Installez l&apos;APK du club : icône sur le téléphone, plein écran, notifications des matchs.
+          </p>
+          <Link href="/telecharger" className="btn-ghost mt-2.5 w-full">
             Télécharger l&apos;APK
           </Link>
         </div>

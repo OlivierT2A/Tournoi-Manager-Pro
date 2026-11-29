@@ -77,6 +77,25 @@ async function applySchema(): Promise<void> {
       "CREATE INDEX IF NOT EXISTS league_challenges_by_opponent ON league_challenges (opponent_entry)",
     )
     .run();
+
+  // Inscription tableau par tableau : un joueur choisit ceux qu'il joue, sans
+  // être engagé sur tous les tableaux ouverts du tournoi.
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS defi_ladder_registrations (
+         tournament_id   TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+         ladder          TEXT NOT NULL,
+         registration_id TEXT NOT NULL REFERENCES registrations(id) ON DELETE CASCADE,
+         created_at      INTEGER NOT NULL,
+         PRIMARY KEY (tournament_id, ladder, registration_id)
+       )`,
+    )
+    .run();
+  await db
+    .prepare(
+      "CREATE INDEX IF NOT EXISTS defi_ladder_registrations_by_registration ON defi_ladder_registrations (registration_id)",
+    )
+    .run();
 }
 
 export function ensureDefiSchema(): Promise<void> {
@@ -166,6 +185,51 @@ export async function listDefiTeams(tournamentId: string): Promise<DefiTeam[]> {
           .filter((userId): userId is string => Boolean(userId)),
       };
     });
+}
+
+export type LadderRegistration = {
+  ladder: DefiLadder;
+  registrationId: string;
+};
+
+/** Inscriptions aux tableaux d'un tournoi (un joueur peut en choisir plusieurs). */
+export async function listLadderRegistrations(tournamentId: string): Promise<LadderRegistration[]> {
+  const found = await rows<{ ladder: string; registration_id: string }>(
+    `SELECT ladder, registration_id
+       FROM defi_ladder_registrations
+      WHERE tournament_id = ?
+      ORDER BY created_at`,
+    [tournamentId],
+  );
+  return found
+    .filter((entry) => isDefiLadder(entry.ladder))
+    .map((entry) => ({ ladder: entry.ladder as DefiLadder, registrationId: entry.registration_id }));
+}
+
+/**
+ * Inscrit des joueurs à un tableau sans créer de doublon. Utilisé par
+ * l'inscription volontaire et par la formation d'équipe, pour qu'un joueur qui
+ * forme directement une équipe se retrouve inscrit au tableau correspondant.
+ */
+export async function addLadderRegistrations(
+  tournamentId: string,
+  ladder: DefiLadder,
+  registrationIds: string[],
+): Promise<void> {
+  const unique = [...new Set(registrationIds.filter(Boolean))];
+  if (unique.length === 0) return;
+  const db = getDb();
+  const now = Date.now();
+  await db.batch(
+    unique.map((registrationId) =>
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO defi_ladder_registrations (tournament_id, ladder, registration_id, created_at)
+           VALUES (?, ?, ?, ?)`,
+        )
+        .bind(tournamentId, ladder, registrationId, now),
+    ),
+  );
 }
 
 export type DefiChallenge = {
@@ -266,7 +330,7 @@ export async function defiStandings(
   ladder: DefiLadder,
   settings: TournamentSettings,
 ): Promise<DefiStandingRow[]> {
-  const [players, teams, matches, links] = await Promise.all([
+  const [players, teams, matches, links, ladderPlayers] = await Promise.all([
     defiPlayers(tournamentId),
     rows<{ id: string }>(
       "SELECT id FROM entries WHERE tournament_id = ? AND league_ladder = ?",
@@ -285,6 +349,10 @@ export async function defiStandings(
         WHERE e.tournament_id = ? AND e.league_ladder = ?`,
       [tournamentId, ladder],
     ),
+    rows<{ registration_id: string }>(
+      "SELECT registration_id FROM defi_ladder_registrations WHERE tournament_id = ? AND ladder = ?",
+      [tournamentId, ladder],
+    ),
   ]);
 
   const playerById = new Map(players.map((player) => [player.registrationId, player]));
@@ -295,32 +363,39 @@ export async function defiStandings(
     membersByEntry.set(link.entry_id, list);
   }
 
-  // Seuls les joueurs engagés dans ce tableau (équipe, même terminée) entrent au
-  // classement : un simple open ne doit pas afficher les joueurs de double.
+  // Seuls les joueurs inscrits à ce tableau entrent au classement : un simple
+  // open ne doit pas afficher les joueurs de double. Un joueur inscrit mais
+  // encore sans équipe figure à zéro, ce qui rend son inscription visible.
+  const blankRow = (player: StandingPlayer): DefiStandingRow => ({
+    registrationId: player.registrationId,
+    userId: player.userId,
+    name: player.name,
+    played: 0,
+    wins: 0,
+    draws: 0,
+    losses: 0,
+    points: 0,
+    weight: effectiveWeight(
+      {
+        licence: (player.licence as "licensed" | "non_licensed" | "leisure" | null) ?? null,
+        level: player.level,
+        weightEstimate: player.weightEstimate,
+      },
+      DEFAULT_LEVEL_GRID,
+    ),
+    rank: 0,
+  });
+
   const rowsById = new Map<string, DefiStandingRow>();
+  for (const registration of ladderPlayers) {
+    const player = playerById.get(registration.registration_id);
+    if (player) rowsById.set(registration.registration_id, blankRow(player));
+  }
   for (const team of teams) {
     for (const registrationId of membersByEntry.get(team.id) ?? []) {
       const player = playerById.get(registrationId);
-      if (!player) continue;
-      rowsById.set(registrationId, {
-        registrationId,
-        userId: player.userId,
-        name: player.name,
-        played: 0,
-        wins: 0,
-        draws: 0,
-        losses: 0,
-        points: 0,
-        weight: effectiveWeight(
-          {
-            licence: (player.licence as "licensed" | "non_licensed" | "leisure" | null) ?? null,
-            level: player.level,
-            weightEstimate: player.weightEstimate,
-          },
-          DEFAULT_LEVEL_GRID,
-        ),
-        rank: 0,
-      });
+      if (!player || rowsById.has(registrationId)) continue;
+      rowsById.set(registrationId, blankRow(player));
     }
   }
 

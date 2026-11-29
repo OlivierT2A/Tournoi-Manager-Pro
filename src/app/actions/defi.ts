@@ -22,7 +22,7 @@ import {
   ladderDiscipline,
   type DefiLadder,
 } from "@/domain/defi";
-import { ensureDefiSchema, listDefiTeams } from "@/lib/defi";
+import { addLadderRegistrations, ensureDefiSchema, listDefiTeams } from "@/lib/defi";
 import { getTournament, listRegistrations, type RegistrationRecord } from "@/lib/queries";
 import { cleanText, clampInt } from "@/lib/security";
 
@@ -131,9 +131,65 @@ function pickLadder(formData: FormData, settings: TournamentSettings, returnTo: 
 /*                                  Équipes                                   */
 /* -------------------------------------------------------------------------- */
 
+/* -------------------------------------------------------------------------- */
+/*                            Inscription aux tableaux                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Inscrit le joueur connecté à un tableau précis. L'inscription au tournoi
+ * reste nécessaire, mais chaque tableau se choisit séparément : un joueur peut
+ * s'aligner sur un seul tableau même si le tournoi en ouvre plusieurs.
+ */
+export async function joinDefiLadder(formData: FormData): Promise<void> {
+  const { viewer, tournament, settings, returnTo } = await loadContext(formData);
+  const ladder = pickLadder(formData, settings, returnTo);
+
+  const mine = (await listRegistrations(tournament.id)).find(
+    (registration) => registration.user_id === viewer.id && registration.status === "confirmed",
+  );
+  if (!mine) fail(returnTo, "inscrit");
+  if (!ladderAcceptsGender(ladder, mine.gender)) fail(returnTo, "sexe");
+
+  await addLadderRegistrations(tournament.id, ladder, [mine.id]);
+  await log(viewer, "defi.ladder.join", tournament.id, `Inscription au tableau ${ladder}`);
+  refresh(tournament.id);
+  redirect(`${returnTo}?defi=inscritTableau`);
+}
+
+/**
+ * Retire le joueur d'un tableau. Impossible tant qu'une équipe active de ce
+ * tableau le contient : il faut d'abord dissoudre l'équipe.
+ */
+export async function leaveDefiLadder(formData: FormData): Promise<void> {
+  const { viewer, tournament, settings, returnTo } = await loadContext(formData);
+  const ladder = pickLadder(formData, settings, returnTo);
+
+  const mine = (await listRegistrations(tournament.id)).find(
+    (registration) => registration.user_id === viewer.id && registration.status === "confirmed",
+  );
+  if (!mine) fail(returnTo, "inscrit");
+
+  const active = (await listDefiTeams(tournament.id)).filter(
+    (team) => team.ladder === ladder && team.status !== "closed",
+  );
+  if (active.some((team) => team.members.some((member) => member.registrationId === mine.id))) {
+    fail(returnTo, "engagee");
+  }
+
+  await write(
+    "DELETE FROM defi_ladder_registrations WHERE tournament_id = ? AND ladder = ? AND registration_id = ?",
+    [tournament.id, ladder, mine.id],
+  );
+  await log(viewer, "defi.ladder.leave", tournament.id, `Retrait du tableau ${ladder}`);
+  refresh(tournament.id);
+  redirect(`${returnTo}?defi=quitteTableau`);
+}
+
 /**
  * Forme une équipe éphémère dans un tableau. Un joueur agit pour lui-même ;
  * l'organisation peut former l'équipe d'un joueur en passant `forRegistrationId`.
+ * Les membres sont inscrits au tableau au passage, pour que l'équipe et
+ * l'inscription ne divergent jamais.
  */
 export async function formDefiTeam(formData: FormData): Promise<void> {
   const { viewer, tournament, settings, returnTo } = await loadContext(formData);
@@ -168,6 +224,8 @@ export async function formDefiTeam(formData: FormData): Promise<void> {
   if (active.some((team) => team.members.some((member) => members.includes(member.registrationId)))) {
     fail(returnTo, "deja");
   }
+
+  await addLadderRegistrations(tournament.id, ladder, members);
 
   const names = members
     .map((registrationId) => registrations.find((registration) => registration.id === registrationId)?.player_name)
