@@ -16,7 +16,7 @@ export async function Shell({ viewer, children }: { viewer: Viewer; children: Re
   const bell = <NotificationBell items={notifications} unread={unread} />;
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen flex-col md:flex-row">
       <Navigation
         canOrganize={canOrganize}
         viewerName={viewer.name}

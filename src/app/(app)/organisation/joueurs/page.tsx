@@ -87,7 +87,7 @@ export default async function JoueursPage({
             const editable = canManage(player);
             return (
               <div key={player.id} className="list-row flex-wrap">
-                <div className="min-w-0 flex-1">
+                <div className="w-full min-w-0 sm:w-auto sm:flex-1">
                   <div className="truncate text-[14.5px] font-semibold">
                     {player.name}
                     {player.id === viewer.id ? <span className="ml-2 text-xs font-normal text-muted">(vous)</span> : null}
