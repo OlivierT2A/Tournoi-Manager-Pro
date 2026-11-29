@@ -143,6 +143,16 @@ export default async function ProfilPage({
           </CardBody>
 
           <CardBody>
+            <h2 className="text-[13px] font-semibold text-[#41454f]">Application Android</h2>
+            <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
+              Installez l&apos;application sur le téléphone : icône dans le tiroir, plein écran, même compte.
+            </p>
+            <Link href="/telecharger" className="btn-ghost mt-3">
+              Télécharger l&apos;APK
+            </Link>
+          </CardBody>
+
+          <CardBody>
             <h2 className="text-[13px] font-semibold text-[#41454f]">Club</h2>
             <div className="mt-2 text-sm">{viewer.clubName ?? "Aucun club rattaché"}</div>
             <div className="mt-1 text-[13px] text-muted">Compte : {viewer.email}</div>

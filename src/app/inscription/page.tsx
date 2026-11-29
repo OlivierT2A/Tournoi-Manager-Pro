@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { signUp } from "@/app/actions/auth";
+import { BrandLogo } from "@/components/brand-logo";
 import { Field, Notice } from "@/components/ui";
 import { getViewer } from "@/lib/auth";
 import { enabledProviders } from "@/lib/oauth";
@@ -35,9 +36,7 @@ export default async function SignUpPage({
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-[400px]">
         <div className="mb-6 flex items-center gap-3">
-          <div className="grid h-11 w-11 place-items-center rounded-xl bg-accent text-sm font-bold text-white">
-            CB
-          </div>
+          <BrandLogo size={44} />
           <div>
             <div className="text-[17px] font-semibold tracking-[-0.01em]">CBAB Tournois</div>
             <div className="text-[13px] text-muted">Tournois de badminton du club</div>

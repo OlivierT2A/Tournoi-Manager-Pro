@@ -13,6 +13,7 @@
     "db:seed": "node scripts/seed.mjs",
     "key:generate": "node scripts/generate-key.mjs",
     "icons": "node scripts/make-icons.mjs",
+    "brand": "node scripts/make-brand.mjs",
     "android:sync": "cap sync android",
     "android:open": "cap open android"
   },
@@ -32,6 +33,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "sharp": "^0.35.6",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.0",
     "wrangler": "4.148.0"

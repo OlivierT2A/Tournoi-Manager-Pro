@@ -30,6 +30,8 @@ android/app/google-services.json
 *.keystore
 *.aab
 *.apk
+# ... sauf l'APK publié en téléchargement direct depuis le site
+!public/download/*.apk
 
 .work/
 .DS_Store

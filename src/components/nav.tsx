@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { BrandLogo } from "@/components/brand-logo";
 
 type Item = {
   href: string;
@@ -120,9 +121,7 @@ export function Navigation({
     <>
       <aside className="hidden w-[248px] shrink-0 border-r border-line bg-card md:flex md:flex-col md:sticky md:top-0 md:h-screen md:p-4">
         <div className="mb-5 flex items-center gap-2.5 px-2 py-1.5">
-          <div className="grid h-[34px] w-[34px] place-items-center rounded-[10px] bg-accent text-[13px] font-bold text-white">
-            CB
-          </div>
+          <BrandLogo size={34} />
           <div>
             <div className="text-[15px] font-semibold tracking-[-0.01em]">CBAB Tournois</div>
             <div className="text-xs text-muted">{isAdmin ? "Espace organisation" : "Espace joueur"}</div>
@@ -168,7 +167,13 @@ export function Navigation({
               </Link>
             )
           ) : null}
-          <div className="px-2.5 pt-2 text-xs text-muted">
+          <Link
+            href="/telecharger"
+            className="mt-1 flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[12.5px] font-medium text-muted hover:text-accent-dark"
+          >
+            Application Android
+          </Link>
+          <div className="px-2.5 pt-1 text-xs text-muted">
             {viewerName} · {roleLabel}
           </div>
         </div>
@@ -176,9 +181,7 @@ export function Navigation({
 
       <div className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-card px-4 py-2.5 md:hidden">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-accent text-[11px] font-bold text-white">
-            CB
-          </div>
+          <BrandLogo size={32} />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">CBAB Tournois</div>
             <div className="truncate text-[11px] text-muted">{isAdmin ? "Espace organisation" : "Espace joueur"}</div>

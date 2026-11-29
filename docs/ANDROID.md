@@ -57,6 +57,31 @@ cd android && ./gradlew bundleRelease        # AAB pour le Play Store
 Sans `CAPACITOR_SERVER_URL`, la coque affiche `capacitor-assets/index.html`, une page qui
 rappelle de définir la variable : pas d'écran blanc silencieux.
 
+## Téléchargement direct depuis le site
+
+L'APK signé est servi par le site lui-même, sans Play Store :
+
+| Élément | Valeur |
+| --- | --- |
+| Page | `/telecharger` (publique, accessible sans compte) |
+| Fichier | `public/download/cbab-tournois-1.1.0.apk` (versionné, ~4,4 Mo) |
+| Entrées | page de connexion, carte « Application Android » du profil, pied de la barre latérale |
+
+Après chaque nouvelle compilation release, republier le fichier :
+
+```bash
+cd android && ./gradlew assembleRelease && cd ..
+mkdir -p public/download
+cp android/app/build/outputs/apk/release/app-release.apk public/download/cbab-tournois-<version>.apk
+```
+
+Puis mettre à jour `APK` (version, code, taille, empreinte SHA-256) dans
+`src/app/telecharger/page.tsx` et supprimer l'ancien fichier. Android n'accepte une mise à
+jour que si le `versionCode` augmente **et** si la signature est la même.
+
+Android affiche un avertissement « source inconnue » à la première installation : c'est
+normal pour un APK hors magasin, la page de téléchargement explique les trois gestes.
+
 ### Ce qui est déjà réglé
 
 | Point | État |
