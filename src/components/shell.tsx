@@ -1,16 +1,28 @@
 import type { ReactNode } from "react";
 import { Navigation } from "./nav";
 import { Avatar } from "./ui";
+import { NotificationBell } from "./notification-bell";
 import { ROLE_LABELS } from "@/domain/types";
 import type { Viewer } from "@/lib/auth";
+import { listNotifications, unreadNotifications } from "@/lib/queries";
 import { signOut } from "@/app/actions/auth";
 
-export function Shell({ viewer, children }: { viewer: Viewer; children: ReactNode }) {
+export async function Shell({ viewer, children }: { viewer: Viewer; children: ReactNode }) {
   const canOrganize = viewer.role !== "player";
+  const [notifications, unread] = await Promise.all([
+    listNotifications(viewer.id, 20),
+    unreadNotifications(viewer.id),
+  ]);
+  const bell = <NotificationBell items={notifications} unread={unread} />;
 
   return (
     <div className="flex min-h-screen">
-      <Navigation canOrganize={canOrganize} viewerName={viewer.name} roleLabel={ROLE_LABELS[viewer.role]} />
+      <Navigation
+        canOrganize={canOrganize}
+        viewerName={viewer.name}
+        roleLabel={ROLE_LABELS[viewer.role]}
+        notifications={bell}
+      />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 hidden h-16 items-center gap-3 border-b border-line bg-canvas/85 px-7 backdrop-blur md:flex">
@@ -18,6 +30,7 @@ export function Shell({ viewer, children }: { viewer: Viewer; children: ReactNod
             Connecté en tant que <span className="font-semibold text-ink">{viewer.name}</span>
           </div>
           <div className="flex-1" />
+          {bell}
           <span className="badge">{ROLE_LABELS[viewer.role]}</span>
           <form action={signOut}>
             <button type="submit" className="btn-quiet">

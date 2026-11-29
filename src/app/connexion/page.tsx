@@ -115,10 +115,15 @@ export default async function LoginPage({
             </button>
           </form>
 
-          <p className="mt-4 text-[12.5px] leading-relaxed text-muted">
-            Pas encore de compte ? Demandez à un organisateur du club : il crée votre compte et vous
-            remet un mot de passe provisoire, à changer à la première connexion.
-          </p>
+          <div className="mt-4 rounded-xl border border-line bg-canvas px-4 py-3">
+            <p className="text-[13px] font-semibold">Pas encore de compte ?</p>
+            <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
+              Créez-le vous-même, sans attendre qu'un organisateur s'en occupe.
+            </p>
+            <Link href="/inscription" className="btn-ghost mt-2.5 w-full">
+              Créer un compte
+            </Link>
+          </div>
         </div>
 
         {isDev ? (

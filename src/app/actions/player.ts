@@ -89,6 +89,29 @@ export async function markNotificationsRead(): Promise<void> {
   ]);
   revalidatePath("/notifications");
   revalidatePath("/accueil");
+  revalidatePath("/", "layout");
+}
+
+/**
+ * Marque comme lues une sélection de notifications. La liste est bornée et
+ * each identifiant reste filtré par `user_id` : un identifiant appartenant à un
+ * autre compte ne peut rien marquer.
+ */
+export async function markNotificationsReadByIds(ids: string[]): Promise<void> {
+  const viewer = await requireViewer();
+  const clean = Array.from(
+    new Set(ids.filter((value) => typeof value === "string" && value.length > 0 && value.length <= 80)),
+  ).slice(0, 100);
+  if (clean.length === 0) return;
+
+  await write(
+    `UPDATE notifications SET read_at = ?
+      WHERE user_id = ? AND read_at IS NULL AND id IN (${clean.map(() => "?").join(", ")})`,
+    [Date.now(), viewer.id, ...clean],
+  );
+  revalidatePath("/notifications");
+  revalidatePath("/accueil");
+  revalidatePath("/", "layout");
 }
 
 export async function updateProfile(formData: FormData): Promise<void> {

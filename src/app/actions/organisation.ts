@@ -473,8 +473,16 @@ export async function updatePlayerRole(formData: FormData): Promise<void> {
   }
   if (userId === viewer.id) redirect("/organisation/joueurs?erreur=soi");
 
-  const target = await row<{ name: string }>("SELECT name FROM users WHERE id = ?", [userId]);
+  const target = await row<{ name: string; role: string }>(
+    "SELECT name, role FROM users WHERE id = ? AND deleted_at IS NULL",
+    [userId],
+  );
   if (!target) redirect("/organisation/joueurs?erreur=introuvable");
+  // Un organisateur ne touche pas à un compte de niveau égal ou supérieur :
+  // seul un administrateur peut rétrograder un autre administrateur.
+  if (viewer.role !== "admin" && (target.role === "admin" || target.role === "organizer")) {
+    redirect("/organisation/joueurs?erreur=droits");
+  }
 
   await write("UPDATE users SET role = ? WHERE id = ?", [role, userId]);
   await log(viewer, "user.role", "user", userId, target.name, `Rôle modifié en ${role}`);

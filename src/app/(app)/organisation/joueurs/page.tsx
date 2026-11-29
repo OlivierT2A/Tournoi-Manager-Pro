@@ -2,12 +2,13 @@ import { Badge, Card, Field, Notice, PageHeader, SectionTitle } from "@/componen
 import { requireStaff } from "@/lib/auth";
 import { rows } from "@/lib/db";
 import { decryptField } from "@/lib/crypto";
-import { ROLE_LABELS } from "@/domain/types";
+import { ROLE_LABELS, type Role } from "@/domain/types";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { createPlayer, deletePlayer, resetPlayerPassword, updatePlayerRole } from "@/app/actions/organisation";
 
 const MESSAGES: Record<string, string> = {
   ok: "Compte mis à jour.",
+  role: "Rôle mis à jour.",
   supprime: "Compte supprimé : la personne ne peut plus se connecter.",
   motdepasse: "Mot de passe provisoire enregistré.",
 };
@@ -15,7 +16,7 @@ const MESSAGES: Record<string, string> = {
 const ERRORS: Record<string, string> = {
   champs: "Nom, e-mail valide et mot de passe d'au moins 10 caractères sont nécessaires.",
   existe: "Un compte utilise déjà cet e-mail.",
-  droits: "Vous ne pouvez pas attribuer ce rôle.",
+  droits: "Vous ne pouvez pas modifier ce compte : son rôle est égal ou supérieur au vôtre.",
   soi: "Vous ne pouvez pas modifier ni supprimer votre propre compte.",
   introuvable: "Compte introuvable.",
   motdepasse: "Le mot de passe doit contenir au moins 10 caractères.",
@@ -35,7 +36,7 @@ export default async function JoueursPage({
     id: string;
     name: string;
     email: string;
-    role: string;
+    role: Role;
     level: string | null;
     must_change_password: number;
     club_name: string | null;
@@ -48,6 +49,14 @@ export default async function JoueursPage({
   const players = await Promise.all(
     playerRows.map(async (player) => ({ ...player, email: (await decryptField(player.email)) ?? "—" })),
   );
+
+  const allRoles = Object.keys(ROLE_LABELS) as Role[];
+  const assignableRoles: Role[] = viewer.role === "admin" ? allRoles : ["player", "referee"];
+  // Un organisateur ne touche ni à un administrateur ni à un autre organisateur ;
+  // seul un administrateur peut rétrograder un pair avant de le supprimer.
+  const canManage = (player: { id: string; role: Role }) =>
+    player.id !== viewer.id &&
+    (viewer.role === "admin" || (player.role !== "admin" && player.role !== "organizer"));
 
   const message = query.cree
     ? `Compte créé pour ${query.cree}.`
@@ -74,78 +83,105 @@ export default async function JoueursPage({
       <SectionTitle>Comptes</SectionTitle>
       <Card>
         <div>
-          {players.map((player) => (
-            <div key={player.id} className="list-row flex-wrap">
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[14.5px] font-semibold">
-                  {player.name}
-                  {player.id === viewer.id ? <span className="ml-2 text-xs font-normal text-muted">(vous)</span> : null}
+          {players.map((player) => {
+            const editable = canManage(player);
+            return (
+              <div key={player.id} className="list-row flex-wrap">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[14.5px] font-semibold">
+                    {player.name}
+                    {player.id === viewer.id ? <span className="ml-2 text-xs font-normal text-muted">(vous)</span> : null}
+                  </div>
+                  <div className="mt-0.5 truncate text-[13px] text-muted">
+                    {player.email}
+                    {player.club_name ? ` · ${player.club_name}` : ""}
+                    {player.level ? ` · ${player.level}` : ""}
+                  </div>
                 </div>
-                <div className="mt-0.5 truncate text-[13px] text-muted">
-                  {player.email}
-                  {player.club_name ? ` · ${player.club_name}` : ""}
-                  {player.level ? ` · ${player.level}` : ""}
-                </div>
+
+                {player.must_change_password === 1 ? <Badge tone="warn">À activer</Badge> : null}
+                {editable ? null : <Badge>{ROLE_LABELS[player.role]}</Badge>}
+
+                {editable ? (
+                  <form action={updatePlayerRole} className="flex items-center gap-1.5">
+                    <input type="hidden" name="userId" value={player.id} />
+                    <select className="select h-9 w-[150px] text-[13px]" name="role" defaultValue={player.role}>
+                      {assignableRoles.map((role) => (
+                        <option key={role} value={role}>
+                          {ROLE_LABELS[role]}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="submit" className="btn-quiet">
+                      Appliquer
+                    </button>
+                  </form>
+                ) : null}
+
+                {editable && player.role !== "player" ? (
+                  <form action={updatePlayerRole}>
+                    <input type="hidden" name="userId" value={player.id} />
+                    <input type="hidden" name="role" value="player" />
+                    <ConfirmSubmit
+                      className="inline-flex h-9 items-center rounded-lg px-3 text-[13px] font-semibold text-accent-dark hover:bg-accent-soft"
+                      message={`Rétrograder ${player.name} au rang de joueur ?\n\nLa personne perd l'accès à l'organisation. Vous pourrez ensuite supprimer son compte.`}
+                    >
+                      Rétrograder en joueur
+                    </ConfirmSubmit>
+                  </form>
+                ) : null}
+
+                {player.id === viewer.id ? null : (
+                  <form action={deletePlayer}>
+                    <input type="hidden" name="userId" value={player.id} />
+                    <ConfirmSubmit
+                      className="inline-flex h-9 items-center rounded-lg px-3 text-[13px] font-semibold text-danger hover:bg-[#fdf1f0]"
+                      message={`Supprimer le compte de ${player.name} ?\n\nLa personne ne pourra plus se connecter et l'adresse sera libérée. Les tournois déjà joués gardent son nom.`}
+                    >
+                      Supprimer
+                    </ConfirmSubmit>
+                  </form>
+                )}
+
+                <details className="w-full">
+                  <summary className="cursor-pointer text-[13px] font-semibold text-accent-dark">
+                    Mot de passe provisoire
+                  </summary>
+                  <form action={resetPlayerPassword} className="mt-2 flex flex-wrap items-end gap-2">
+                    <input type="hidden" name="userId" value={player.id} />
+                    <input
+                      className="input max-w-[240px]"
+                      name="password"
+                      type="text"
+                      minLength={10}
+                      required
+                      placeholder="Mot de passe provisoire"
+                    />
+                    <button type="submit" className="btn-ghost">
+                      Réinitialiser
+                    </button>
+                    <span className="text-xs text-muted">La personne devra le changer à sa prochaine connexion.</span>
+                  </form>
+                </details>
               </div>
-
-              {player.must_change_password === 1 ? <Badge tone="warn">À activer</Badge> : null}
-
-              <form action={updatePlayerRole} className="flex items-center gap-1.5">
-                <input type="hidden" name="userId" value={player.id} />
-                <select className="select h-9 w-[150px] text-[13px]" name="role" defaultValue={player.role}>
-                  {(Object.keys(ROLE_LABELS) as Array<keyof typeof ROLE_LABELS>).map((role) => (
-                    <option key={role} value={role}>
-                      {ROLE_LABELS[role]}
-                    </option>
-                  ))}
-                </select>
-                <button type="submit" className="btn-quiet">
-                  Appliquer
-                </button>
-              </form>
-
-              {player.id === viewer.id ? null : (
-                <form action={deletePlayer}>
-                  <input type="hidden" name="userId" value={player.id} />
-                  <ConfirmSubmit
-                    className="inline-flex h-9 items-center rounded-lg px-3 text-[13px] font-semibold text-danger hover:bg-[#fdf1f0]"
-                    message={`Supprimer le compte de ${player.name} ?\n\nLa personne ne pourra plus se connecter. Les tournois déjà joués gardent son nom.`}
-                  >
-                    Supprimer
-                  </ConfirmSubmit>
-                </form>
-              )}
-
-              <details className="w-full">
-                <summary className="cursor-pointer text-[13px] font-semibold text-accent-dark">
-                  Mot de passe provisoire
-                </summary>
-                <form action={resetPlayerPassword} className="mt-2 flex flex-wrap items-end gap-2">
-                  <input type="hidden" name="userId" value={player.id} />
-                  <input
-                    className="input max-w-[240px]"
-                    name="password"
-                    type="text"
-                    minLength={10}
-                    required
-                    placeholder="Mot de passe provisoire"
-                  />
-                  <button type="submit" className="btn-ghost">
-                    Réinitialiser
-                  </button>
-                  <span className="text-xs text-muted">La personne devra le changer à sa prochaine connexion.</span>
-                </form>
-              </details>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </Card>
+
+      {viewer.role === "admin" ? (
+        <p className="mt-3 text-[12.5px] leading-relaxed text-muted">
+          Pour supprimer un administrateur ou un organisateur, rétrogradez-le d'abord en joueur avec le bouton
+          « Rétrograder en joueur », puis supprimez le compte. Le dernier administrateur ne peut pas être supprimé.
+        </p>
+      ) : null}
 
       <SectionTitle>Ajouter un compte</SectionTitle>
       <Card className="p-5">
         <p className="text-[13px] text-muted">
-          Pour une personne qui n'utilise ni Google ni Apple : créez le compte, remettez-lui le mot de passe provisoire,
-          il le changera à la première connexion.
+          Les nouveaux joueurs peuvent désormais créer leur compte eux-mêmes depuis la page de connexion. Ce
+          formulaire reste utile pour une personne qui n'utilise ni Google ni Apple : créez le compte, remettez-lui le
+          mot de passe provisoire, il le changera à la première connexion.
         </p>
         <form action={createPlayer} className="mt-4 grid gap-3.5 md:grid-cols-2">
           <Field label="Nom affiché">
@@ -156,11 +192,13 @@ export default async function JoueursPage({
           </Field>
           <Field label="Rôle">
             <select className="select" name="role" defaultValue="player">
-              {(["player", "referee", "organizer"] as const).map((role) => (
-                <option key={role} value={role}>
-                  {ROLE_LABELS[role]}
-                </option>
-              ))}
+              {assignableRoles
+                .filter((role) => role !== "admin")
+                .map((role) => (
+                  <option key={role} value={role}>
+                    {ROLE_LABELS[role]}
+                  </option>
+                ))}
             </select>
           </Field>
           <Field label="Mot de passe provisoire" hint="10 caractères minimum.">

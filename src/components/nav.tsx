@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
 type Item = {
@@ -103,10 +104,12 @@ export function Navigation({
   canOrganize,
   viewerName,
   roleLabel,
+  notifications,
 }: {
   canOrganize: boolean;
   viewerName: string;
   roleLabel: string;
+  notifications?: ReactNode;
 }) {
   const pathname = usePathname();
   const isAdmin = pathname.startsWith("/organisation");
@@ -181,14 +184,17 @@ export function Navigation({
             <div className="truncate text-[11px] text-muted">{isAdmin ? "Espace organisation" : "Espace joueur"}</div>
           </div>
         </div>
-        {canOrganize ? (
-          <Link
-            href={isAdmin ? "/accueil" : "/organisation"}
-            className="flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg border border-line px-2.5 text-[12.5px] font-semibold text-accent-dark"
-          >
-            {isAdmin ? "Espace joueur" : "Organisation"}
-          </Link>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1">
+          {notifications}
+          {canOrganize ? (
+            <Link
+              href={isAdmin ? "/accueil" : "/organisation"}
+              className="flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg border border-line px-2.5 text-[12.5px] font-semibold text-accent-dark"
+            >
+              {isAdmin ? "Espace joueur" : "Organisation"}
+            </Link>
+          ) : null}
+        </div>
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-white/95 px-1 pb-[calc(6px+env(safe-area-inset-bottom))] pt-1.5 backdrop-blur md:hidden">

@@ -13,10 +13,11 @@ import {
   setPassword,
   verifyCurrentPassword,
 } from "@/lib/auth";
-import { row, write } from "@/lib/db";
-import { blindIndex, normalizeEmail } from "@/lib/crypto";
+import { id, row, write } from "@/lib/db";
+import { blindIndex, encryptField, normalizeEmail } from "@/lib/crypto";
 import { clientIp, isSameOriginRequest } from "@/lib/security";
 import {
+  allowRequest,
   checkLoginAllowed,
   noteLoginBlocked,
   noteLoginFailure,
@@ -57,6 +58,61 @@ export async function signIn(formData: FormData): Promise<void> {
     [userId],
   );
   if (account?.must_change_password === 1) redirect("/mot-de-passe?premier=1");
+  redirect("/accueil");
+}
+
+/**
+ * Inscription autonome depuis la page de connexion : la personne crée elle-même
+ * son compte joueur, sans qu'un organisateur ait à le faire. Le compte naît avec
+ * le rôle le plus bas (`player`) et le club du site ; seuls un administrateur ou
+ * un organisateur peuvent ensuite élever ce rôle.
+ */
+export async function signUp(formData: FormData): Promise<void> {
+  const name = String(formData.get("name") ?? "").trim().slice(0, 80);
+  const email = String(formData.get("email") ?? "").trim().slice(0, 254).toLowerCase();
+  const password = String(formData.get("password") ?? "").slice(0, 256);
+  const confirmation = String(formData.get("confirmation") ?? "").slice(0, 256);
+
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  if (name.length < 2 || !validEmail || password.length < 10 || password !== confirmation) {
+    redirect("/inscription?erreur=champs");
+  }
+  if (!(await isSameOriginRequest())) redirect("/inscription?erreur=origine");
+
+  // Cinq créations par heure et par adresse réseau : un robot ne peut pas
+  // remplir la base, un foyer ou un club derrière la même box reste servi.
+  const ip = await clientIp();
+  if (!(await allowRequest("signup", ip ?? "sans-ip", 5, 3_600_000))) {
+    redirect("/inscription?erreur=trop");
+  }
+
+  const emailIndex = await blindIndex(normalizeEmail(email));
+  const existing = await row<{ id: string }>("SELECT id FROM users WHERE email_index = ?", [emailIndex]);
+  if (existing) redirect("/inscription?erreur=existe");
+
+  const club = await row<{ id: string }>("SELECT id FROM clubs ORDER BY created_at LIMIT 1");
+  const userId = id("usr");
+  const now = Date.now();
+  try {
+    await write(
+      `INSERT INTO users (id, email, email_index, name, club_id, role, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, 'player', ?, ?)`,
+      [userId, await encryptField(normalizeEmail(email)), emailIndex, name, club?.id ?? null, now, now],
+    );
+  } catch {
+    // Course entre deux inscriptions simultanées : l'index unique tranche.
+    redirect("/inscription?erreur=existe");
+  }
+
+  await setPassword(userId, email, password);
+  await write(
+    `INSERT INTO audit_logs (id, actor_id, actor_name, action, target_type, target_id, target_label, summary, created_at)
+     VALUES (?, ?, ?, 'user.signup', 'user', ?, ?, ?, ?)`,
+    [id("log"), userId, name, userId, name, "Inscription autonome depuis la page de connexion", now],
+  );
+
+  await createSession(userId, (await headers()).get("user-agent")?.slice(0, 300));
+  revalidatePath("/", "layout");
   redirect("/accueil");
 }
 
