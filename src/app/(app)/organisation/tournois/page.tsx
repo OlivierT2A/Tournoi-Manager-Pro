@@ -1,13 +1,19 @@
 import Link from "next/link";
-import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, Card, EmptyState, Notice, PageHeader } from "@/components/ui";
 import { requireStaff } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { DISCIPLINE_LABELS, FORMAT_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
 import { listTournaments, registrationCounts } from "@/lib/queries";
 
-export default async function OrganisationTournoisPage() {
+export default async function OrganisationTournoisPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
   await requireStaff();
+  const query = await searchParams;
   const [tournaments, counts] = await Promise.all([listTournaments(), registrationCounts()]);
+  const deleted = query.supprime;
 
   return (
     <div>
@@ -20,6 +26,12 @@ export default async function OrganisationTournoisPage() {
           </Link>
         }
       />
+
+      {deleted ? (
+        <div className="mt-4">
+          <Notice tone="info">Tournoi « {deleted} » supprimé définitivement.</Notice>
+        </div>
+      ) : null}
 
       <div className="mt-5">
         <Card>

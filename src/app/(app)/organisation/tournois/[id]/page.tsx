@@ -12,12 +12,14 @@ import {
   addTimedRound,
   createAnnouncement,
   decideRegistration,
+  deleteTournament,
   enterScore,
   generateStructure,
   setTournamentStatus,
   startMatch,
 } from "@/app/actions/organisation";
 import { DefiPanel } from "@/components/defi-panel";
+import { ConfirmSubmit } from "@/components/confirm-submit";
 
 const MESSAGES: Record<string, string> = {
   ok: "Structure générée : les matchs sont prêts.",
@@ -381,6 +383,30 @@ export default async function ManageTournamentPage({
             </button>
           </div>
         </form>
+      </Card>
+
+      <SectionTitle>Zone de danger</SectionTitle>
+      <Card className="border-[#f0d6d3] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-[14px] font-semibold">Supprimer définitivement ce tournoi</p>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted">
+              Efface {registrations.length} inscription{registrations.length > 1 ? "s" : ""}, {matches.length} match
+              {matches.length > 1 ? "s" : ""}, les tableaux, les défis et les annonces. Les notifications liées
+              disparaissent aussi de l'espace des joueurs. Cette action est irréversible : pour garder l'historique,
+              passez plutôt le tournoi en « Terminé ».
+            </p>
+          </div>
+          <form action={deleteTournament}>
+            <input type="hidden" name="tournamentId" value={tournament.id} />
+            <ConfirmSubmit
+              className="inline-flex h-9 items-center rounded-lg border border-[#e8c4c0] bg-[#fdf1f0] px-3 text-[13px] font-semibold text-danger hover:bg-[#fbe4e1]"
+              message={`Supprimer définitivement « ${tournament.name} » ?\n\nInscriptions, matchs, tableaux, défis et annonces seront effacés. Cette action est irréversible.`}
+            >
+              Supprimer le tournoi
+            </ConfirmSubmit>
+          </form>
+        </div>
       </Card>
     </div>
   );

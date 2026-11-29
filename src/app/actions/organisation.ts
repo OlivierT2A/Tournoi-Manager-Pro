@@ -177,6 +177,43 @@ export async function setTournamentStatus(formData: FormData): Promise<void> {
   revalidatePath(`/organisation/tournois/${tournamentId}`);
 }
 
+export async function deleteTournament(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const tournamentId = String(formData.get("tournamentId") ?? "");
+  const tournament = await assertTournament(tournamentId, viewer);
+
+  // Suppression définitive : inscriptions, tableaux, matchs, défis, annonces et
+  // notifications partent avec le tournoi. On les retire explicitement, dans
+  // l'ordre des dépendances, pour ne dépendre ni du cascade SQLite ni de
+  // `PRAGMA foreign_keys` (D1 peut le désactiver selon la configuration).
+  const db = getDb();
+  const statements = [
+    db
+      .prepare("DELETE FROM email_outbox WHERE announcement_id IN (SELECT id FROM announcements WHERE tournament_id = ?)")
+      .bind(tournamentId),
+    db
+      .prepare("DELETE FROM announcement_reads WHERE announcement_id IN (SELECT id FROM announcements WHERE tournament_id = ?)")
+      .bind(tournamentId),
+    db.prepare("DELETE FROM notifications WHERE tournament_id = ?").bind(tournamentId),
+    db.prepare("DELETE FROM announcements WHERE tournament_id = ?").bind(tournamentId),
+    db.prepare("DELETE FROM league_challenges WHERE tournament_id = ?").bind(tournamentId),
+    db.prepare("DELETE FROM matches WHERE tournament_id = ?").bind(tournamentId),
+    db
+      .prepare("DELETE FROM entry_members WHERE entry_id IN (SELECT id FROM entries WHERE tournament_id = ?)")
+      .bind(tournamentId),
+    db.prepare("DELETE FROM entries WHERE tournament_id = ?").bind(tournamentId),
+    db.prepare("DELETE FROM registrations WHERE tournament_id = ?").bind(tournamentId),
+    db.prepare("DELETE FROM tournaments WHERE id = ?").bind(tournamentId),
+  ];
+
+  await db.batch(statements);
+  await log(viewer, "tournament.delete", "tournament", tournamentId, tournament.name, `Suppression du tournoi ${tournament.name}`);
+  revalidatePath("/organisation/tournois");
+  revalidatePath("/tournois");
+  revalidatePath("/accueil");
+  redirect(`/organisation/tournois?supprime=${encodeURIComponent(tournament.name)}`);
+}
+
 /* -------------------------------------------------------------------------- */
 /*                            Structure et matchs                             */
 /* -------------------------------------------------------------------------- */
