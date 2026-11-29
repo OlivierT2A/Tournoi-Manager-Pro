@@ -64,7 +64,7 @@ L'APK signé est servi par le site lui-même, sans Play Store :
 | Élément | Valeur |
 | --- | --- |
 | Page | `/telecharger` (publique, accessible sans compte) |
-| Fichier | `public/download/cbab-tournois-1.1.0.apk` (versionné, ~4,4 Mo) |
+| Fichier | `public/download/cbab-tournois-1.1.1.apk` (versionné, ~4,9 Mo) |
 | Entrées | page de connexion, carte « Application Android » du profil, pied de la barre latérale |
 
 Après chaque nouvelle compilation release, republier le fichier :
@@ -88,7 +88,7 @@ normal pour un APK hors magasin, la page de téléchargement explique les trois 
 | --- | --- |
 | Identifiant | `fr.cbab.tournois` |
 | Nom affiché | « CBAB Tournois » |
-| Icône | volant blanc sur bleu `#2B4AD4`, icône adaptative (fond + avant-plan) incluse |
+| Icône | médaillon du club (dérivé de `public/brand/logo-source.jpg` par `npm run brand`), icône adaptative (fond `#0B3B44` + avant-plan) incluse |
 | Écran de démarrage | bleu du club (plus le logo Capacitor) |
 | Permission réseau | `android.permission.INTERNET` |
 | Contenu mixte | interdit (`allowMixedContent: false`) |
@@ -121,7 +121,7 @@ reconnaisse une **mise à jour** au lieu de refuser l'installation.
 | Élément | Valeur |
 | --- | --- |
 | Application | `fr.cbab.tournois` |
-| Version | `1.1.0` (`versionCode 2`) |
+| Version | `1.1.1` (`versionCode 3`, icône du club) |
 | Alias de clé | `cbab` |
 | Clé | `android/app/cbab-release.jks` (ignorée par Git) |
 | Mots de passe | `android/keystore.properties` (ignoré par Git) |
@@ -183,6 +183,12 @@ débogage : il s'installe sur un téléphone pour recette, pas pour le Play Stor
 `01e063b2…1851d`), `aapt2` confirme `versionCode 2` / `versionName 1.1.0` et la permission
 `POST_NOTIFICATIONS`. La coque inclut le module FCM.
 
+**Vérifié le 29 novembre 2026 (logo du club)** : `npm run brand` dérive les icônes du
+médaillon déposé dans `public/brand/logo-source.jpg` ; l'APK **1.1.1 / code 3** est signé
+avec la **même clé** (`01e063b2…1851d`) et l'icône du lanceur extraite de l'APK est bien le
+nouveau médaillon (avant-plan adaptatif sur fond `#0B3B44`).
+
 **Non vérifié** : aucune installation sur un téléphone réel ni rendu de la coque
 (WebView, clavier, retour arrière) ; l'envoi push réel attend le compte Firebase du club
-(voir ci-dessus).
+(voir ci-dessus). Le rendu de l'icône sur un lanceur Android réel (masque rond/carré du
+constructeur) n'a pas été observé non plus.

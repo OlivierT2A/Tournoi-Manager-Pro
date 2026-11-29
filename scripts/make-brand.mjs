@@ -50,11 +50,16 @@ function emblemBox({ data, info }) {
   if (maxX < 0) return { left: 0, top: 0, side: Math.min(info.width, info.height) };
   const centerX = (minX + maxX) / 2;
   const centerY = (minY + maxY) / 2;
-  const side = Math.max(maxX - minX, maxY - minY) * 1.02;
+  // Le carré ne peut pas dépasser l'image : on borne d'abord le côté, ensuite
+  // seulement les décalages (sinon `left`/`top` deviennent négatifs).
+  const side = Math.round(
+    Math.min(Math.max(maxX - minX, maxY - minY) * 1.02, info.width, info.height),
+  );
+  const clamp = (value, max) => Math.round(Math.min(Math.max(0, value), max));
   return {
-    left: Math.round(Math.min(Math.max(0, centerX - side / 2), info.width - side)),
-    top: Math.round(Math.min(Math.max(0, centerY - side / 2), info.height - side)),
-    side: Math.round(Math.min(side, info.width, info.height)),
+    left: clamp(centerX - side / 2, info.width - side),
+    top: clamp(centerY - side / 2, info.height - side),
+    side,
   };
 }
 

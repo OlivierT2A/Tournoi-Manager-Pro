@@ -8,17 +8,17 @@ export const metadata: Metadata = {
 };
 
 const APK = {
-  version: "1.1.0",
-  versionCode: 2,
-  size: "4,4 Mo",
-  href: "/download/cbab-tournois-1.1.0.apk",
-  fingerprint: "7E:63:E4:83:17:E2:4A:19:36:2D:DA:BB:7D:4C:9C:C5:C2:DA:BB:22:F8:B3:88:A1:14:94:1A:A9:75:23:B2:2C",
+  version: "1.1.1",
+  versionCode: 3,
+  size: "4,9 Mo",
+  href: "/download/cbab-tournois-1.1.1.apk",
+  fingerprint: "46:10:5E:62:2F:D9:E8:BD:71:5F:23:47:D2:24:22:42:7F:EC:B2:5D:A8:0F:A7:F2:54:5D:0E:5C:34:81:85:4A",
 } as const;
 
 const STEPS: Array<{ title: string; body: string }> = [
   {
     title: "Télécharger le fichier",
-    body: "Le bouton ci-dessus enregistre « cbab-tournois-1.1.0.apk » dans vos téléchargements. Acceptez l'avertissement de Chrome si votre téléphone demande confirmation.",
+    body: "Le bouton ci-dessus enregistre « cbab-tournois-1.1.1.apk » dans vos téléchargements. Acceptez l'avertissement de Chrome si votre téléphone demande confirmation.",
   },
   {
     title: "Ouvrir le fichier",

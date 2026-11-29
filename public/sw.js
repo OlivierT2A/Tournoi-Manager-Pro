@@ -6,7 +6,7 @@
  *   - hors-ligne, une navigation affiche une page d'attente honnête.
  */
 
-const VERSION = "cbab-v2";
+const VERSION = "cbab-v3";
 // Next 16 sert `/offline.html` en redirigeant vers `/offline` : on précache
 // l'URL finale pour que l'installation du service worker ne suive pas un 307.
 const PRECACHE = ["/offline", "/icons/icon-192.png", "/icons/icon-512.png"];
