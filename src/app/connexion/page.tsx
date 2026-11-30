@@ -4,6 +4,7 @@ import { signIn } from "@/app/actions/auth";
 import { BrandLogo } from "@/components/brand-logo";
 import { Field, Notice } from "@/components/ui";
 import { getViewer } from "@/lib/auth";
+import { BiometricUnlock, NativeExternalLink } from "@/components/native-auth";
 import { enabledProviders } from "@/lib/oauth";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ const ERRORS: Record<string, string> = {
   origine: "Connexion refusée : la demande ne venait pas de l'application.",
   etat: "La connexion a expiré, recommencez.",
   fournisseur: "Ce moyen de connexion n'est pas disponible.",
+  app: "La connexion depuis l'application a échoué. Recommencez depuis l'écran de connexion.",
 };
 
 const PROVIDERS: Array<{ id: "google" | "apple"; label: string }> = [
@@ -58,12 +60,18 @@ export default async function LoginPage({
             </div>
           ) : null}
 
+          <BiometricUnlock />
+
           <div className="mt-5 flex flex-col gap-2">
             {PROVIDERS.map((provider) =>
               providers.includes(provider.id) ? (
-                <Link key={provider.id} href={`/api/auth/${provider.id}/start`} className="btn-ghost w-full">
+                <NativeExternalLink
+                  key={provider.id}
+                  href={`/api/auth/${provider.id}/start`}
+                  className="btn-ghost w-full"
+                >
                   {provider.label}
-                </Link>
+                </NativeExternalLink>
               ) : (
                 <span
                   key={provider.id}

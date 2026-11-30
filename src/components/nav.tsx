@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { BrandLogo } from "@/components/brand-logo";
+import { signOut } from "@/app/actions/auth";
 
 type Item = {
   href: string;
@@ -189,6 +190,20 @@ export function Navigation({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {notifications}
+          <form action={signOut}>
+            <button
+              type="submit"
+              aria-label="Se déconnecter"
+              title="Se déconnecter"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-line text-muted"
+            >
+              <svg width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
+                <path d="M10 16l-4-4 4-4" />
+                <path d="M6 12h10" />
+              </svg>
+            </button>
+          </form>
           {canOrganize ? (
             <Link
               href={isAdmin ? "/accueil" : "/organisation"}

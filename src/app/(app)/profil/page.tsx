@@ -5,6 +5,7 @@ import { rows } from "@/lib/db";
 import { decryptField } from "@/lib/crypto";
 import { LICENCE_LABELS, LICENCE_STATUSES, LEVELS } from "@/domain/badminton";
 import { updateProfile } from "@/app/actions/player";
+import { BiometricEnrollment } from "@/components/native-auth";
 
 const MESSAGES: Record<string, string> = {
   ok: "Votre profil est à jour.",
@@ -150,6 +151,7 @@ export default async function ProfilPage({
             <Link href="/telecharger" className="btn-ghost mt-3">
               Télécharger l&apos;APK
             </Link>
+            <BiometricEnrollment />
           </CardBody>
 
           <CardBody>

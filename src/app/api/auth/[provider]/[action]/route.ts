@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, createSession, sessionCookieOptions, viewerFromIdentity } from "@/lib/auth";
+import { createLoginCode } from "@/lib/app-auth";
 import { authorizeUrl, createChallenge, createVerifier, exchangeCode, isProviderEnabled, type OAuthProvider } from "@/lib/oauth";
 
 const STATE_COOKIE = "cbab_oauth";
@@ -57,8 +58,16 @@ async function handle(
     const url = await authorizeUrl(provider, redirectUri, state, challenge);
     if (!url) return NextResponse.redirect(new URL("/connexion?erreur=fournisseur", request.url));
 
+    // `app=1` : le flux a été ouvert par l'application Android dans le
+    // navigateur système (Google refuse de s'afficher dans une WebView). Le
+    // retour se fait alors par un code à usage unique, pas par un cookie.
+    const app = request.nextUrl.searchParams.get("app") === "1";
     const response = NextResponse.redirect(url);
-    response.cookies.set(STATE_COOKIE, JSON.stringify({ state, verifier, provider }), cookieOptions(provider));
+    response.cookies.set(
+      STATE_COOKIE,
+      JSON.stringify({ state, verifier, provider, app }),
+      cookieOptions(provider),
+    );
     return response;
   }
 
@@ -69,7 +78,7 @@ async function handle(
   const stored = request.cookies.get(STATE_COOKIE)?.value;
   if (!stored) return NextResponse.redirect(new URL("/connexion?erreur=etat", request.url));
 
-  let parsed: { state: string; verifier: string; provider: OAuthProvider };
+  let parsed: { state: string; verifier: string; provider: OAuthProvider; app?: boolean };
   try {
     parsed = JSON.parse(stored) as typeof parsed;
   } catch {
@@ -104,6 +113,20 @@ async function handle(
     email: identity.email,
     name: identity.name,
   });
+
+  if (parsed.app) {
+    // Retour vers l'application : le navigateur système remet le code à la
+    // coque, qui ouvrira une session dans sa propre WebView.
+    const code = await createLoginCode(userId);
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: `fr.cbab.tournois://auth?code=${encodeURIComponent(code)}`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   const token = await createSession(userId, request.headers.get("user-agent"));
 
   const response = NextResponse.redirect(new URL("/accueil", request.url));

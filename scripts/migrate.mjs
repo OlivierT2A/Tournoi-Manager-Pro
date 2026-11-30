@@ -94,3 +94,14 @@ if (ladderRegistrations.length > 0) {
   executeFile("db/migrations/0007_defi_ladder_registrations.sql");
   console.log("0007_defi_ladder_registrations.sql : appliquée.");
 }
+
+// 0008 ajoute les jetons de connexion de l'application Android.
+const appTokens = executeJson(
+  "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_device_tokens'",
+);
+if (appTokens.length > 0) {
+  console.log("0008_app_auth.sql : déjà appliquée (app_device_tokens présent).");
+} else {
+  executeFile("db/migrations/0008_app_auth.sql");
+  console.log("0008_app_auth.sql : appliquée.");
+}
