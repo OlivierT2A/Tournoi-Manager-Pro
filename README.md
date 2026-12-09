@@ -35,8 +35,18 @@ classements, annonces et journal d'audit.
 - **Deux espaces** : joueur par défaut, organisation derrière un commutateur, les fonctions
   de joueur restant accessibles depuis l'administration.
 - **Tournois** : création, inscriptions (validation optionnelle, liste d'attente), retrait,
-  génération des poules et des matchs, rondes successives en ronde continue, saisie des
-  scores, classements calculés à la lecture.
+  génération des poules et des matchs, tableau final à élimination directe après les
+  poules (les qualifiés sont placés automatiquement, un exempt monte au tour suivant),
+  tableau direct pour un classique sans poule, rondes successives en ronde continue,
+  saisie des scores (arbitres, organisateurs et administrateurs, ou joueurs avec
+  confirmation de l'équipe adverse quand le tournoi l'autorise), correction d'un score
+  déjà saisi par un arbitre ou un organisateur (le vainqueur et le tour suivant suivent),
+  classements calculés à la lecture.
+- **Nombre impair** : en double, le joueur sans partenaire devient joker et complète la
+  paire la plus légère ; il joue normalement et le classement reste celui de la paire.
+  Si les jokers sont refusés, il attend hors des poules. En ronde continue, un joueur se
+  repose à tour de rôle. Une équipe sans adversaire dans une poule impaire est exempte,
+  sans match fictif.
 - **Référentiel** : joueurs et rôles, gymnases, réglages du club, export CSV, journal.
 - **Données personnelles chiffrées** : e-mails, téléphones et contacts sont stockés en
   AES-256-GCM avec une clé détenue par l'application (`DATA_ENCRYPTION_KEY`), au-dessus
@@ -55,8 +65,8 @@ classements, annonces et journal d'audit.
 
 ### Ce qui reste
 
-Tableau à élimination directe après les poules, rencontres interclubs, championnat à
-l'année, propositions de score par les joueurs, Web Push, création des identifiants OAuth
+Rencontres interclubs (la génération est refusée avec un message clair), championnat à
+l'année, Web Push, création des identifiants OAuth
 Google et Apple (sans eux les boutons restent masqués, voir [`docs/OAUTH.md`](docs/OAUTH.md)),
 signature release de l'APK et publication Play Store, envoi réel Brevo + WhatsApp.
 
@@ -121,6 +131,7 @@ npm run db:seed        # jeu de données de démonstration (rejouable, déjà ch
 npm run dev            # Next.js sur 0.0.0.0:3005, bindings D1 locales
 npm run build          # build Next.js
 npm run typecheck      # TypeScript strict
+npm test               # tests automatiques (paires de poule, joker, arbre, classements)
 CAPACITOR_SERVER_URL=https://cbab-tournament.freebuff.page npm run android:sync
 cd android && ./gradlew assembleDebug   # APK de test (JDK 21 + SDK Android requis)
 ```

@@ -15,7 +15,8 @@
     "icons": "node scripts/make-icons.mjs",
     "brand": "node scripts/make-brand.mjs",
     "android:sync": "cap sync android",
-    "android:open": "cap open android"
+    "android:open": "cap open android",
+    "test": "vitest run"
   },
   "dependencies": {
     "@aparajita/capacitor-biometric-auth": "^10.0.0",
@@ -39,6 +40,7 @@
     "sharp": "^0.35.6",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.0",
+    "vitest": "^5.1.2",
     "wrangler": "4.148.0"
   }
 }

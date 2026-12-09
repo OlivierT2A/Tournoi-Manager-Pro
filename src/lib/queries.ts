@@ -100,12 +100,13 @@ export type EntryRecord = {
   pool_index: number | null;
   seed_rank: number | null;
   round_index: number | null;
+  is_joker: number;
   members: string | null;
 };
 
 export async function listEntries(tournamentId: string): Promise<EntryRecord[]> {
   return rows<EntryRecord>(
-    `SELECT e.id, e.tournament_id, e.name, e.pool_index, e.seed_rank, e.round_index,
+    `SELECT e.id, e.tournament_id, e.name, e.pool_index, e.seed_rank, e.round_index, e.is_joker,
             (SELECT GROUP_CONCAT(r.player_name, ' / ')
                FROM entry_members em JOIN registrations r ON r.id = em.registration_id
               WHERE em.entry_id = e.id) AS members
@@ -114,6 +115,18 @@ export async function listEntries(tournamentId: string): Promise<EntryRecord[]> 
       ORDER BY (e.round_index IS NULL), e.round_index, (e.pool_index IS NULL), e.pool_index, e.name`,
     [tournamentId],
   );
+}
+
+/** Entrées du tournoi dont le joueur est membre (identifiants d'équipes). */
+export async function myEntryIds(tournamentId: string, userId: string): Promise<string[]> {
+  const found = await rows<{ entry_id: string }>(
+    `SELECT DISTINCT em.entry_id
+       FROM entry_members em
+       JOIN registrations r ON r.id = em.registration_id
+      WHERE r.user_id = ? AND r.tournament_id = ?`,
+    [userId, tournamentId],
+  );
+  return found.map((entry) => entry.entry_id);
 }
 
 export type MatchRecord = {

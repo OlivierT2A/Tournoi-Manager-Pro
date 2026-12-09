@@ -16,9 +16,11 @@ import {
   enterScore,
   generateStructure,
   setTournamentStatus,
+  startBracket,
   startMatch,
 } from "@/app/actions/organisation";
 import { DefiPanel } from "@/components/defi-panel";
+import { BracketView } from "@/components/bracket-view";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { canManageTournament, isManager } from "@/domain/permissions";
 
@@ -27,6 +29,7 @@ const MESSAGES: Record<string, string> = {
   score: "Score enregistré.",
   inscription: "Inscription mise à jour.",
   annonce: "Annonce publiée et mise en file d'envoi.",
+  tableau: "Les qualifiés des poules sont placés dans le tableau final.",
 };
 
 const ERRORS: Record<string, string> = {
@@ -38,6 +41,12 @@ const ERRORS: Record<string, string> = {
   joueur: "Joueur introuvable.",
   complet: "Le tournoi est complet : augmentez le plafond de joueurs pour inscrire quelqu'un de plus.",
   verrouille: "Des matchs ont déjà été lancés ou joués : les réglages du tournoi ne sont plus modifiables.",
+  poules: "Terminez tous les matchs de poule avant de lancer le tableau final.",
+  qualifies: "Il faut au moins deux qualifiés pour former un tableau final.",
+  tableau: "Le tableau final de ce tournoi est déjà créé.",
+  format: "Ce format n'a pas encore de génération automatique de matchs.",
+  rondes: "Terminez les matchs de la ronde en cours avant de lancer la suivante.",
+  aval: "Correction refusée : le tour suivant est déjà joué. Ce score ne peut plus changer le vainqueur.",
 };
 
 export default async function ManageTournamentPage({
@@ -72,13 +81,18 @@ export default async function ManageTournamentPage({
   const timedRounds = [...new Set(matches.filter((match) => match.phase === "timed").map((match) => match.round))].sort(
     (a, b) => a - b,
   );
+  const bracketMatches = matches.filter((match) => match.phase === "bracket");
+  const poolPhaseMatches = matches.filter((match) => match.phase === "pool");
+  const poolsDone = poolPhaseMatches.length > 0 && poolPhaseMatches.every((match) => match.status === "finished");
+  const jokerEntries = entries.filter((entry) => entry.is_joker === 1);
   const matchesStarted = matches.some((match) => match.status !== "scheduled");
   const canManage =
     isManager(viewer.role) &&
     canManageTournament({ role: viewer.role, clubId: viewer.clubId }, tournament.club_id);
 
-  const message = Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
-  const error = Object.entries(ERRORS).find(([key]) => query[key])?.[1];
+  // Les succès arrivent en `?structure=ok`, les refus en `?erreur=code`.
+  const message = query.erreur ? undefined : Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
+  const error = query.erreur ? ERRORS[query.erreur] ?? "L'action a été refusée." : undefined;
 
   return (
     <div>
@@ -297,6 +311,41 @@ export default async function ManageTournamentPage({
             </div>
           ) : null}
 
+          {jokerEntries.length > 0 ? (
+            <div className="mt-3.5">
+              <Notice tone="info">
+                Joueur joker : {jokerEntries.map((entry) => entry.name).join(", ")}. Le nombre de joueurs est impair :
+                le joker complète la paire la plus légère. Le classement reste celui de la paire, le joker n&apos;a pas
+                de ligne à lui.
+              </Notice>
+            </div>
+          ) : null}
+
+          {settings.format === "classic" && settings.hasPools && bracketMatches.length === 0 ? (
+            <div className="mt-3.5">
+              <Card className="p-5">
+                <p className="text-[13.5px] text-muted">
+                  {poolsDone
+                    ? `${poolPhaseMatches.length} matchs de poule terminés. Les ${settings.qualifiersPerPool} premiers de chaque poule passent dans l'arbre.`
+                    : "Terminez tous les matchs de poule pour envoyer les qualifiés dans l'arbre à branches."}
+                </p>
+                <form action={startBracket} className="mt-3">
+                  <input type="hidden" name="tournamentId" value={tournament.id} />
+                  <button type="submit" className="btn-primary" disabled={!poolsDone}>
+                    Lancer le tableau final
+                  </button>
+                </form>
+              </Card>
+            </div>
+          ) : null}
+
+          {bracketMatches.length > 0 ? (
+            <div className="mt-3.5">
+              <SectionTitle>Tableau final</SectionTitle>
+              <BracketView matches={matches} />
+            </div>
+          ) : null}
+
           <div className="mt-3.5">
             <Card>
               {matches.length === 0 ? (
@@ -313,16 +362,55 @@ export default async function ManageTournamentPage({
                         <div className="mt-0.5 text-xs text-muted">
                           {match.status === "finished"
                             ? "Terminé"
-                            : match.status === "running"
-                              ? "En cours"
-                              : "À jouer"}
+                            : match.pending_score_a !== null && match.pending_score_b !== null
+                              ? "Score en attente de confirmation"
+                              : match.status === "running"
+                                ? "En cours"
+                                : "À jouer"}
                           {match.court ? ` · terrain ${match.court}` : ""}
                           {match.scheduled_at ? ` · ${formatTime(match.scheduled_at)}` : ""}
                         </div>
+                        {match.pending_score_a !== null && match.pending_score_b !== null ? (
+                          <div className="mt-0.5 text-xs text-[#7a4409]">
+                            Proposition des joueurs : {match.pending_score_a} – {match.pending_score_b} · en attente de
+                            l&apos;adversaire, ou saisie arbitre pour trancher.
+                          </div>
+                        ) : null}
                       </div>
                       {match.status === "finished" ? (
-                        <div className="text-[15px] font-semibold tabular-nums">
-                          {match.score_a} – {match.score_b}
+                        <div className="flex items-center gap-2">
+                          <div className="text-[15px] font-semibold tabular-nums">
+                            {match.score_a} – {match.score_b}
+                          </div>
+                          <details className="relative">
+                            <summary className="btn-quiet cursor-pointer">Corriger</summary>
+                            <form action={enterScore} className="mt-2 flex items-center gap-1.5">
+                              <input type="hidden" name="matchId" value={match.id} />
+                              <input type="hidden" name="tournamentId" value={match.tournament_id} />
+                              <input
+                                className="input w-14 text-center"
+                                name="scoreA"
+                                type="number"
+                                min={0}
+                                max={99}
+                                defaultValue={match.score_a ?? 0}
+                                aria-label="Nouveau score A"
+                              />
+                              <span className="text-xs text-muted">–</span>
+                              <input
+                                className="input w-14 text-center"
+                                name="scoreB"
+                                type="number"
+                                min={0}
+                                max={99}
+                                defaultValue={match.score_b ?? 0}
+                                aria-label="Nouveau score B"
+                              />
+                              <button type="submit" className="btn-quiet">
+                                Enregistrer
+                              </button>
+                            </form>
+                          </details>
                         </div>
                       ) : (
                         <div className="flex items-center gap-2">

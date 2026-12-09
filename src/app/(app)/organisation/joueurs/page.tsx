@@ -58,12 +58,15 @@ export default async function JoueursPage({
     player.id !== viewer.id &&
     (viewer.role === "admin" || (player.role !== "admin" && player.role !== "organizer"));
 
-  const message = query.cree
-    ? `Compte créé pour ${query.cree}.`
-    : query.supprime
-      ? `Compte de ${query.supprime} supprimé.`
-      : Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
-  const error = Object.entries(ERRORS).find(([key]) => query[key])?.[1];
+  // Les succès arrivent en `?supprime=nom` ou `?role=ok`, les refus en `?erreur=code`.
+  const message = query.erreur
+    ? undefined
+    : query.cree
+      ? `Compte créé pour ${query.cree}.`
+      : query.supprime
+        ? `Compte de ${query.supprime} supprimé.`
+        : Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
+  const error = query.erreur ? ERRORS[query.erreur] ?? "L'action a été refusée." : undefined;
 
   return (
     <div>

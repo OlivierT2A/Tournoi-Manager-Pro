@@ -19,6 +19,8 @@ export type EntryDraft = {
   registrationIds: string[];
   seedRank: number | null;
   poolIndex: number | null;
+  /** Joueur sans partenaire (nombre impair) : il complète une paire. */
+  isJoker: boolean;
 };
 
 export type MatchDraft = {
@@ -59,6 +61,7 @@ export function formEntries(
       registrationIds: [registration.id],
       seedRank: registration.seedRank,
       poolIndex: null,
+      isJoker: false,
     }));
   }
 
@@ -81,15 +84,36 @@ export function formEntries(
     registrationIds: group.map((member) => member.id),
     seedRank: Math.min(...group.map((member) => member.seedRank ?? 999)),
     poolIndex: null,
+    isJoker: false,
   }));
 
+  // Nombre impair de joueurs : le joueur sans partenaire devient joker. Avec
+  // les jokers autorisés, il complète la paire la plus légère et joue
+  // normalement ; le classement reste celui de la paire, il n'a pas de ligne à
+  // lui. Sinon il ne joue pas, et n'entre ni dans une poule ni dans un tableau.
+  const weights = paired.groups.map((group) =>
+    group.reduce((total, member) => total + member.weight, 0),
+  );
   for (const leftover of paired.leftovers) {
+    if (settings.allowJokers && entries.length > 0) {
+      let target = 0;
+      for (let index = 1; index < weights.length; index += 1) {
+        if (weights[index]! < weights[target]!) target = index;
+      }
+      weights[target]! += leftover.weight;
+      const entry = entries[target]!;
+      entry.registrationIds = [...entry.registrationIds, leftover.id];
+      entry.name = `${entry.name} + ${leftover.name} (joker)`;
+      entry.isJoker = true;
+      continue;
+    }
     entries.push({
       id: newId("ent"),
-      name: leftover.name,
+      name: `${leftover.name} (joker)`,
       registrationIds: [leftover.id],
       seedRank: leftover.seedRank,
       poolIndex: null,
+      isJoker: true,
     });
   }
 
@@ -158,10 +182,13 @@ export function poolMatches(
       });
       seq += 1;
     }
-    const fixed = current[0];
+    // Tourniquet : la première équipe reste en place, les autres tournent
+    // d'un cran. Le créneau vide (nombre impair) doit tourner avec elles : le
+    // retirer ferait rejouer les mêmes paires et laisserait une équipe de côté.
+    const fixed = current[0]!;
     const rotatable = current.slice(1);
     const last = rotatable.pop();
-    current = fixed ? [fixed, ...(last ? [last] : []), ...rotatable] : current;
+    if (last !== undefined) current = [fixed, last, ...rotatable];
   }
 
   return matches;
@@ -188,8 +215,37 @@ export function generatePoolMatches(entries: EntryDraft[]): MatchDraft[] {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Compose la ronde suivante : mêmes paires si `pairsRotation = fixed`, sinon on
- * décale la liste pour que les joueurs changent de partenaire.
+ * Programme « tourniquet » des partenaires (méthode du cercle) : chaque joueur
+ * change de partenaire à chaque ronde et retrouve chaque autre joueur une seule
+ * fois avant que le cycle ne recommence. Un effectif impair laisse un joueur au
+ * repos par ronde, à tour de rôle.
+ */
+function partnerRounds(count: number): Array<Array<[number, number]>> {
+  const rotation = Array.from({ length: count }, (_, index) => index);
+  if (count % 2 === 1) rotation.push(-1);
+  const size = rotation.length;
+  const rounds: Array<Array<[number, number]>> = [];
+
+  for (let round = 0; round < size - 1; round += 1) {
+    const pairs: Array<[number, number]> = [];
+    for (let index = 0; index < size / 2; index += 1) {
+      const a = rotation[index]!;
+      const b = rotation[size - 1 - index]!;
+      if (a >= 0 && b >= 0) pairs.push([a, b]);
+    }
+    rounds.push(pairs);
+    const fixed = rotation[0]!;
+    const rest = rotation.slice(1);
+    const last = rest.pop();
+    if (last !== undefined) rest.unshift(last);
+    rotation.splice(0, rotation.length, fixed, ...rest);
+  }
+  return rounds;
+}
+
+/**
+ * Compose la ronde suivante : mêmes paires si `pairsRotation = fixed`, sinon le
+ * tourniquet garantit un nouveau partenaire à chaque ronde.
  */
 export function formTimedRound(
   registrations: RegistrationForDraw[],
@@ -197,22 +253,25 @@ export function formTimedRound(
   roundIndex: number,
 ): EntryDraft[] {
   if (registrations.length < 2) return [];
-  const ordered =
-    settings.pairsRotation === "rotating" && roundIndex > 0
-      ? [...registrations.slice(roundIndex % registrations.length), ...registrations.slice(0, roundIndex % registrations.length)]
-      : registrations;
+
+  const makeEntry = (first: RegistrationForDraw, second: RegistrationForDraw): EntryDraft => ({
+    id: newId("ent"),
+    name: `${first.name} / ${second.name}`,
+    registrationIds: [first.id, second.id],
+    seedRank: null,
+    poolIndex: null,
+    isJoker: false,
+  });
+
+  if (settings.pairsRotation === "rotating" && registrations.length >= 4) {
+    const schedule = partnerRounds(registrations.length);
+    const round = schedule[roundIndex % schedule.length] ?? [];
+    return round.map(([a, b]) => makeEntry(registrations[a]!, registrations[b]!));
+  }
 
   const pairs: EntryDraft[] = [];
-  for (let index = 0; index + 1 < ordered.length; index += 2) {
-    const first = ordered[index]!;
-    const second = ordered[index + 1]!;
-    pairs.push({
-      id: newId("ent"),
-      name: `${first.name} / ${second.name}`,
-      registrationIds: [first.id, second.id],
-      seedRank: null,
-      poolIndex: null,
-    });
+  for (let index = 0; index + 1 < registrations.length; index += 2) {
+    pairs.push(makeEntry(registrations[index]!, registrations[index + 1]!));
   }
   return pairs;
 }

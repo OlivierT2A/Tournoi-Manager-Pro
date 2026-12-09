@@ -12,6 +12,7 @@ import { capacityIssue } from "@/domain/capacity";
 import { effectiveWeight, DEFAULT_LEVEL_GRID } from "@/domain/badminton";
 import { DEFAULT_DEFI_LADDERS, normalizeDefiLadders } from "@/domain/defi";
 import {
+  computeStandings,
   distributeIntoPools,
   formEntries,
   formTimedRound,
@@ -19,7 +20,9 @@ import {
   timedMatchDrafts,
   type RegistrationForDraw,
 } from "@/domain/draw";
-import { getTournament, listMatches, listRegistrations, type RegistrationRecord } from "@/lib/queries";
+import { bracketMatchRows, buildBracket, correctionBlocked } from "@/domain/bracket";
+import { advanceBracketWinner } from "@/lib/bracket";
+import { getTournament, listEntries, listMatches, listRegistrations, type RegistrationRecord } from "@/lib/queries";
 import { parseDateInput } from "@/lib/format";
 import { pushStatusOf, sendPushToUsers } from "@/lib/push";
 
@@ -98,6 +101,41 @@ function drawRegistrations(registrations: RegistrationRecord[]): RegistrationFor
       seedRank: registration.seed_rank,
       gender: registration.gender,
     }));
+}
+
+/**
+ * Lignes d'insertion d'un tableau à élimination directe. Les matchs sont créés
+ * du tour final vers le premier tour : chaque match connaît déjà l'identifiant
+ * de celui qui reçoit son vainqueur.
+ */
+function bracketStatements(
+  db: ReturnType<typeof getDb>,
+  tournamentId: string,
+  drafts: Parameters<typeof bracketMatchRows>[1],
+  startSeq: number,
+  now: number,
+): Array<ReturnType<ReturnType<typeof getDb>["prepare"]>> {
+  return bracketMatchRows(tournamentId, drafts, startSeq).map((row) =>
+    db
+      .prepare(
+        `INSERT INTO matches (id, tournament_id, seq, phase, pool_index, round, label, entry_a, entry_b,
+                              status, next_match_id, next_slot, created_at, updated_at)
+         VALUES (?, ?, ?, 'bracket', NULL, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?)`,
+      )
+      .bind(
+        row.id,
+        tournamentId,
+        row.seq,
+        row.draft.round,
+        row.draft.label,
+        row.draft.entryA,
+        row.draft.entryB,
+        row.nextId,
+        row.draft.nextSlot,
+        now,
+        now,
+      ),
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -345,28 +383,50 @@ export async function generateStructure(formData: FormData): Promise<void> {
     redirect(`/organisation/tournois/${tournamentId}?erreur=inscriptions`);
   }
 
-  let entries = formEntries(registrations, settings);
-  if (settings.format === "classic" && settings.hasPools) {
-    entries = distributeIntoPools(entries, settings.poolCount);
+  // La rencontre par équipes n'a pas encore de moteur de structure en v2 :
+  // mieux vaut refuser que créer un tournoi vide.
+  if (settings.format === "interclub") {
+    redirect(`/organisation/tournois/${tournamentId}?erreur=format`);
   }
 
-  const drafts =
-    settings.format === "timed" && !settings.hasPools
-      ? timedMatchDrafts(entries, 1, 0)
-      : generatePoolMatches(entries);
+  // Ronde continue en double : la première ronde compose les paires avec la même
+  // règle que les suivantes. Tournantes, elle ouvre le tourniquet (aucune paire
+  // ne revient) ; fixes, elle garde les mêmes paires d'un bout à l'autre.
+  let entries =
+    settings.format === "timed" && settings.discipline !== "singles"
+      ? formTimedRound(registrations, settings, 0)
+      : formEntries(registrations, settings);
+  // Un joker fusionné dans une paire joue normalement ; un joker seul (jokers
+  // refusés) attend en dehors des poules et du tableau.
+  const sittingOut = entries.filter((entry) => entry.isJoker && entry.registrationIds.length === 1);
+  const playable = entries.filter((entry) => !sittingOut.includes(entry));
+  const pools = settings.format === "classic" && settings.hasPools;
+  if (pools) {
+    entries = [...distributeIntoPools(playable, settings.poolCount), ...sittingOut];
+  }
 
   const db = getDb();
   const now = Date.now();
   const statements = [];
+  // Tournoi classique sans poule : le tableau final se joue d'entrée.
+  const directBracket =
+    settings.format === "classic" && !settings.hasPools
+      ? buildBracket(playable.map((entry) => ({ id: entry.id, name: entry.name })))
+      : null;
+  const drafts = directBracket
+    ? []
+    : settings.format === "timed"
+      ? timedMatchDrafts(entries, 1, 0)
+      : generatePoolMatches(entries);
 
   for (const entry of entries) {
     statements.push(
       db
         .prepare(
-          `INSERT INTO entries (id, tournament_id, name, pool_index, seed_rank, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO entries (id, tournament_id, name, pool_index, seed_rank, is_joker, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(entry.id, tournamentId, entry.name, entry.poolIndex, entry.seedRank, viewer.id, now, now),
+        .bind(entry.id, tournamentId, entry.name, entry.poolIndex, entry.seedRank, entry.isJoker ? 1 : 0, viewer.id, now, now),
     );
     for (const [position, registrationId] of entry.registrationIds.entries()) {
       statements.push(
@@ -377,28 +437,32 @@ export async function generateStructure(formData: FormData): Promise<void> {
     }
   }
 
-  for (const draft of drafts) {
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO matches (id, tournament_id, seq, phase, pool_index, round, label, entry_a, entry_b,
-                                status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?)`,
-        )
-        .bind(
-          id("mat"),
-          tournamentId,
-          draft.seq,
-          draft.phase,
-          draft.poolIndex,
-          draft.round,
-          draft.label,
-          draft.entryA,
-          draft.entryB,
-          now,
-          now,
-        ),
-    );
+  if (directBracket) {
+    statements.push(...bracketStatements(db, tournamentId, directBracket, 0, now));
+  } else {
+    for (const draft of drafts) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO matches (id, tournament_id, seq, phase, pool_index, round, label, entry_a, entry_b,
+                                  status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?)`,
+          )
+          .bind(
+            id("mat"),
+            tournamentId,
+            draft.seq,
+            draft.phase,
+            draft.poolIndex,
+            draft.round,
+            draft.label,
+            draft.entryA,
+            draft.entryB,
+            now,
+            now,
+          ),
+      );
+    }
   }
 
   statements.push(
@@ -413,6 +477,70 @@ export async function generateStructure(formData: FormData): Promise<void> {
   redirect(`/organisation/tournois/${tournamentId}?structure=ok`);
 }
 
+/**
+ * Passe les qualifiés des poules dans le tableau final. Tous les matchs de
+ * poule doivent être terminés : le classement de chaque poule est recalculé à
+ * cet instant, puis les `qualifiersPerPool` premiers sont placés dans l'arbre.
+ */
+export async function startBracket(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const tournamentId = String(formData.get("tournamentId") ?? "");
+  const tournament = await assertTournament(tournamentId, viewer);
+  const settings = parseSettings(tournament.settings);
+  const back = `/organisation/tournois/${tournamentId}`;
+
+  if (settings.format !== "classic" || !settings.hasPools) redirect(`${back}?erreur=tableau`);
+
+  const matches = await listMatches(tournamentId);
+  if (matches.some((match) => match.phase === "bracket")) redirect(`${back}?erreur=tableau`);
+
+  const poolMatches = matches.filter((match) => match.phase === "pool");
+  if (poolMatches.length === 0 || poolMatches.some((match) => match.status !== "finished")) {
+    redirect(`${back}?erreur=poules`);
+  }
+
+  const entries = await listEntries(tournamentId);
+  const poolIndexes = [...new Set(poolMatches.map((match) => match.pool_index ?? 0))].sort((a, b) => a - b);
+  const points = { win: settings.pointsWin, draw: settings.pointsDraw, loss: settings.pointsLoss };
+
+  const qualifiers: Array<{ id: string; name: string }> = [];
+  for (let rank = 0; rank < settings.qualifiersPerPool; rank += 1) {
+    for (const poolIndex of poolIndexes) {
+      const table = computeStandings(
+        entries.filter((entry) => entry.pool_index === poolIndex),
+        poolMatches
+          .filter((match) => match.pool_index === poolIndex)
+          .map((match) => ({
+            entryA: match.entry_a,
+            entryB: match.entry_b,
+            scoreA: match.score_a,
+            scoreB: match.score_b,
+            status: match.status,
+          })),
+        points,
+      );
+      const line = table[rank];
+      if (line) qualifiers.push({ id: line.entryId, name: line.name });
+    }
+  }
+  if (qualifiers.length < 2) redirect(`${back}?erreur=qualifies`);
+
+  const drafts = buildBracket(qualifiers);
+  const db = getDb();
+  await db.batch(bracketStatements(db, tournamentId, drafts, matches.length, Date.now()));
+  await log(
+    viewer,
+    "tournament.bracket",
+    "tournament",
+    tournamentId,
+    tournament.name,
+    `Tableau final : ${qualifiers.length} qualifiés`,
+  );
+  revalidatePath(`/organisation/tournois/${tournamentId}`);
+  revalidatePath(`/tournois/${tournamentId}`);
+  redirect(`${back}?tableau=ok`);
+}
+
 export async function addTimedRound(formData: FormData): Promise<void> {
   const viewer = await manager();
   const tournamentId = String(formData.get("tournamentId") ?? "");
@@ -420,6 +548,13 @@ export async function addTimedRound(formData: FormData): Promise<void> {
   const settings = parseSettings(tournament.settings);
 
   const matches = await listMatches(tournamentId);
+  const timed = matches.filter((match) => match.phase === "timed");
+  const currentRound = timed.reduce((max, match) => Math.max(max, match.round), 0);
+  // Une ronde ne se programme pas avant que la précédente soit jouée : sinon
+  // deux rondes se disputent les mêmes joueurs et les mêmes terrains.
+  if (timed.some((match) => match.round === currentRound && match.status !== "finished")) {
+    redirect(`/organisation/tournois/${tournamentId}?erreur=rondes`);
+  }
   const nextRound = matches.reduce((max, match) => Math.max(max, match.round), 0) + 1;
   const registrations = drawRegistrations(await listRegistrations(tournamentId));
   const entries = formTimedRound(registrations, settings, nextRound - 1);
@@ -433,10 +568,10 @@ export async function addTimedRound(formData: FormData): Promise<void> {
     statements.push(
       db
         .prepare(
-          `INSERT INTO entries (id, tournament_id, name, pool_index, seed_rank, round_index, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
+          `INSERT INTO entries (id, tournament_id, name, pool_index, seed_rank, round_index, is_joker, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)`,
         )
-        .bind(entry.id, tournamentId, entry.name, nextRound, viewer.id, now, now),
+        .bind(entry.id, tournamentId, entry.name, nextRound, entry.isJoker ? 1 : 0, viewer.id, now, now),
     );
     for (const [position, registrationId] of entry.registrationIds.entries()) {
       statements.push(
@@ -475,13 +610,29 @@ export async function enterScore(formData: FormData): Promise<void> {
     redirect(`/organisation/tournois/${tournamentId}?erreur=score`);
   }
 
-  const match = await row<{ entry_a: string | null; entry_b: string | null; status: string }>(
-    "SELECT entry_a, entry_b, status FROM matches WHERE id = ? AND tournament_id = ?",
+  const match = await row<{
+    entry_a: string | null;
+    entry_b: string | null;
+    status: string;
+    winner_entry_id: string | null;
+    next_match_id: string | null;
+  }>(
+    "SELECT entry_a, entry_b, status, winner_entry_id, next_match_id FROM matches WHERE id = ? AND tournament_id = ?",
     [matchId, tournamentId],
   );
   if (!match) redirect(`/organisation/tournois/${tournamentId}?erreur=introuvable`);
 
   const winner = scoreA === scoreB ? null : scoreA > scoreB ? match.entry_a : match.entry_b;
+
+  // Correction d'un match de tableau : si le tour suivant est déjà joué, un
+  // nouveau vainqueur rendrait l'arbre incohérent. On refuse alors la
+  // correction au lieu d'effacer silencieusement un score en aval.
+  if (match.next_match_id) {
+    const next = await row<{ status: string }>("SELECT status FROM matches WHERE id = ?", [match.next_match_id]);
+    if (correctionBlocked(next?.status ?? null, match.winner_entry_id, winner)) {
+      redirect(`/organisation/tournois/${tournamentId}?erreur=aval`);
+    }
+  }
   await write(
     `UPDATE matches SET score_a = ?, score_b = ?, status = 'finished', winner_entry_id = ?,
             result_entered_by = ?, pending_score_a = NULL, pending_score_b = NULL, pending_side = NULL,
@@ -490,6 +641,7 @@ export async function enterScore(formData: FormData): Promise<void> {
     [scoreA, scoreB, winner, viewer.id, Date.now(), matchId],
   );
 
+  await advanceBracketWinner(matchId);
   await log(viewer, "match.score", "match", matchId, matchId, `Score ${scoreA} – ${scoreB}`);
   revalidatePath(`/organisation/tournois/${tournamentId}`);
   revalidatePath("/organisation");
