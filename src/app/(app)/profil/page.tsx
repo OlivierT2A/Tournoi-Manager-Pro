@@ -9,6 +9,9 @@ import { BiometricEnrollment } from "@/components/native-auth";
 
 const MESSAGES: Record<string, string> = {
   ok: "Votre profil est à jour.",
+};
+
+const ERRORS: Record<string, string> = {
   nom: "Le nom doit contenir au moins deux caractères.",
 };
 
@@ -40,12 +43,12 @@ export default async function ProfilPage({
 
       {query.enregistre && MESSAGES[query.enregistre] ? (
         <div className="mt-4">
-          <Notice tone="info">{MESSAGES.ok}</Notice>
+          <Notice tone="info">{MESSAGES[query.enregistre]}</Notice>
         </div>
       ) : null}
-      {query.erreur && MESSAGES[query.erreur] ? (
+      {query.erreur && ERRORS[query.erreur] ? (
         <div className="mt-4">
-          <Notice>{MESSAGES[query.erreur]}</Notice>
+          <Notice>{ERRORS[query.erreur]}</Notice>
         </div>
       ) : null}
 

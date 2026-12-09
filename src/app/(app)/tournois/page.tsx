@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, Card, EmptyState, Notice, PageHeader } from "@/components/ui";
 import { requireViewer } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { DISCIPLINE_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
@@ -14,7 +14,7 @@ const FILTERS = [
 export default async function TournoisPage({
   searchParams,
 }: {
-  searchParams: Promise<{ vue?: string }>;
+  searchParams: Promise<{ vue?: string; erreur?: string }>;
 }) {
   const viewer = await requireViewer();
   const params = await searchParams;
@@ -39,6 +39,12 @@ export default async function TournoisPage({
   return (
     <div>
       <PageHeader title="Tournois" subtitle="Les tournois du club, ouverts aux inscriptions" />
+
+      {params.erreur ? (
+        <div className="mt-4">
+          <Notice>Ce tournoi n&apos;existe plus ou a été supprimé.</Notice>
+        </div>
+      ) : null}
 
       <div className="mt-5 flex flex-wrap gap-2">
         {FILTERS.map((filter) => (

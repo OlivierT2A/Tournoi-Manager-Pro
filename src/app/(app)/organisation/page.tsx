@@ -1,13 +1,18 @@
 import Link from "next/link";
-import { Badge, Card, EmptyState, PageHeader, SectionTitle, Stat } from "@/components/ui";
+import { Badge, Card, EmptyState, Notice, PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { requireStaff } from "@/lib/auth";
 import { formatTime } from "@/lib/format";
 import { parseSettings } from "@/domain/types";
 import { listMatches, listTournaments } from "@/lib/queries";
 import { enterScore, startMatch } from "@/app/actions/organisation";
 
-export default async function AujourdhuiPage() {
+export default async function AujourdhuiPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ erreur?: string }>;
+}) {
   await requireStaff();
+  const query = await searchParams;
   const tournaments = await listTournaments({ status: ["running", "open"] });
   const withMatches = await Promise.all(
     tournaments.map(async (tournament) => ({ tournament, matches: await listMatches(tournament.id) })),
@@ -27,6 +32,12 @@ export default async function AujourdhuiPage() {
 
   return (
     <div>
+      {query.erreur ? (
+        <div className="mb-4">
+          <Notice>Vous ne pouvez pas gérer ce tournoi.</Notice>
+        </div>
+      ) : null}
+
       <PageHeader
         title="Aujourd'hui"
         subtitle={

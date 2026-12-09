@@ -33,6 +33,16 @@ export default async function OrganisationTournoisPage({
         </div>
       ) : null}
 
+      {query.erreur ? (
+        <div className="mt-4">
+          <Notice>
+            {query.erreur === "droits"
+              ? "Vous ne pouvez pas gérer ce tournoi."
+              : "Ce tournoi n'existe plus ou a été supprimé."}
+          </Notice>
+        </div>
+      ) : null}
+
       <div className="mt-5">
         <Card>
           {tournaments.length === 0 ? (
