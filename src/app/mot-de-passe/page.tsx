@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { changePassword, signOut } from "@/app/actions/auth";
 import { Field, Notice } from "@/components/ui";
+import { PasswordField } from "@/components/password-field";
 import { getViewer, hasPasswordIdentity } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -45,34 +46,14 @@ export default async function PasswordPage({
           <form action={changePassword} className="mt-5 flex flex-col gap-4">
             {hasPassword ? (
               <Field label="Mot de passe actuel" hint="Obligatoire pour confirmer le changement.">
-                <input
-                  className="input"
-                  type="password"
-                  name="current"
-                  autoComplete="current-password"
-                  required
-                />
+                <PasswordField name="current" autoComplete="current-password" />
               </Field>
             ) : null}
             <Field label="Nouveau mot de passe" hint="10 caractères minimum.">
-              <input
-                className="input"
-                type="password"
-                name="password"
-                autoComplete="new-password"
-                required
-                minLength={10}
-              />
+              <PasswordField name="password" autoComplete="new-password" minLength={10} />
             </Field>
             <Field label="Confirmation">
-              <input
-                className="input"
-                type="password"
-                name="confirmation"
-                autoComplete="new-password"
-                required
-                minLength={10}
-              />
+              <PasswordField name="confirmation" autoComplete="new-password" minLength={10} />
             </Field>
             <button type="submit" className="btn-primary w-full">
               Enregistrer le mot de passe

@@ -5,6 +5,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import { Field, Notice } from "@/components/ui";
 import { getViewer } from "@/lib/auth";
 import { BiometricUnlock, NativeExternalLink } from "@/components/native-auth";
+import { PasswordField } from "@/components/password-field";
 import { enabledProviders } from "@/lib/oauth";
 
 export const dynamic = "force-dynamic";
@@ -108,14 +109,7 @@ export default async function LoginPage({
               />
             </Field>
             <Field label="Mot de passe">
-              <input
-                className="input"
-                type="password"
-                name="password"
-                autoComplete="current-password"
-                required
-                minLength={1}
-              />
+              <PasswordField name="password" autoComplete="current-password" minLength={1} />
             </Field>
             <button type="submit" className="btn-primary w-full">
               Se connecter

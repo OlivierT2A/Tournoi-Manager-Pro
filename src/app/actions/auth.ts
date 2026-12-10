@@ -16,6 +16,7 @@ import {
 import { id, row, write } from "@/lib/db";
 import { blindIndex, encryptField, normalizeEmail } from "@/lib/crypto";
 import { clientIp, isSameOriginRequest } from "@/lib/security";
+import { parseSportsProfile } from "@/domain/profile";
 import {
   allowRequest,
   checkLoginAllowed,
@@ -77,6 +78,14 @@ export async function signUp(formData: FormData): Promise<void> {
   if (name.length < 2 || !validEmail || password.length < 10 || password !== confirmation) {
     redirect("/inscription?erreur=champs");
   }
+
+  // Profil demandé dès l'inscription : surnom, puis classement ou niveau estimé.
+  const profile = parseSportsProfile({
+    alias: formData.get("alias"),
+    level: formData.get("level"),
+    weightEstimate: formData.get("weightEstimate"),
+  });
+  if (!profile) redirect("/inscription?erreur=profil");
   if (!(await isSameOriginRequest())) redirect("/inscription?erreur=origine");
 
   // Cinq créations par heure et par adresse réseau : un robot ne peut pas
@@ -95,9 +104,23 @@ export async function signUp(formData: FormData): Promise<void> {
   const now = Date.now();
   try {
     await write(
-      `INSERT INTO users (id, email, email_index, name, club_id, role, created_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, 'player', ?, ?)`,
-      [userId, await encryptField(normalizeEmail(email)), emailIndex, name, club?.id ?? null, now, now],
+      `INSERT INTO users (id, email, email_index, name, alias, club_id, role, level, weight_estimate,
+                          sports_updated_by, sports_updated_at, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'player', ?, ?, ?, ?, ?, ?)`,
+      [
+        userId,
+        await encryptField(normalizeEmail(email)),
+        emailIndex,
+        name,
+        profile.alias,
+        club?.id ?? null,
+        profile.level,
+        profile.weightEstimate,
+        userId,
+        now,
+        now,
+        now,
+      ],
     );
   } catch {
     // Course entre deux inscriptions simultanées : l'index unique tranche.

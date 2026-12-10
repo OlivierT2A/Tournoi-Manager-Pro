@@ -125,6 +125,40 @@ describe("ronde continue", () => {
     expect(seen.size).toBe(28);
   });
 
+  it("équilibre les paires fixes : le plus fort avec le plus faible", () => {
+    const players = [
+      { id: "a", name: "A", weight: 10, seedRank: null, gender: null },
+      { id: "b", name: "B", weight: 8, seedRank: null, gender: null },
+      { id: "c", name: "C", weight: 6, seedRank: null, gender: null },
+      { id: "d", name: "D", weight: 4, seedRank: null, gender: null },
+    ];
+    const balanced = formTimedRound(players, settings({ format: "timed", pairsRotation: "fixed" }), 0);
+    expect(balanced.map((entry) => entry.name)).toEqual(["A / D", "B / C"]);
+
+    const homogeneous = formTimedRound(
+      players,
+      settings({ format: "timed", pairsRotation: "fixed", pairingMode: "homogeneous" }),
+      0,
+    );
+    expect(homogeneous.map((entry) => entry.name)).toEqual(["A / B", "C / D"]);
+  });
+
+  it("apparie une femme et un homme en paires fixes mixtes", () => {
+    const players = [
+      { id: "a", name: "Alice", weight: 9, seedRank: null, gender: "female" as const },
+      { id: "b", name: "Béa", weight: 7, seedRank: null, gender: "female" as const },
+      { id: "c", name: "Carl", weight: 8, seedRank: null, gender: "male" as const },
+      { id: "d", name: "Dan", weight: 5, seedRank: null, gender: "male" as const },
+    ];
+    const pairs = formTimedRound(
+      players,
+      settings({ format: "timed", pairsRotation: "fixed", discipline: "mixed_doubles" }),
+      0,
+    );
+    expect(pairs.map((entry) => entry.name)).toEqual(["Alice / Carl", "Béa / Dan"]);
+    expect(pairs.every((entry) => entry.registrationIds.length === 2)).toBe(true);
+  });
+
   it("garde les mêmes paires quand la rotation est fixe", () => {
     const first = formTimedRound(registrations(8), settings({ format: "timed", pairsRotation: "fixed" }), 0);
     const second = formTimedRound(registrations(8), settings({ format: "timed", pairsRotation: "fixed" }), 1);

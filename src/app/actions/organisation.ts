@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, parseSettings, settingsSchema, type TournamentSetting
 import { clampInt, cleanText } from "@/lib/security";
 import { capacityIssue } from "@/domain/capacity";
 import { effectiveWeight, DEFAULT_LEVEL_GRID } from "@/domain/badminton";
+import { parseSportsProfile } from "@/domain/profile";
 import { DEFAULT_DEFI_LADDERS, normalizeDefiLadders } from "@/domain/defi";
 import {
   computeStandings,
@@ -777,10 +778,18 @@ export async function createPlayer(formData: FormData): Promise<void> {
   const email = cleanText(formData.get("email"), 254).toLowerCase();
   const role = String(formData.get("role") ?? "player");
   const password = String(formData.get("password") ?? "").slice(0, 256);
+  const profile = parseSportsProfile({
+    alias: formData.get("alias"),
+    level: formData.get("level"),
+    weightEstimate: formData.get("weightEstimate"),
+  });
 
   if (name.length < 2 || !email.includes("@") || password.length < 10) {
     redirect("/organisation/joueurs?erreur=champs");
   }
+  // Le profil sert aux tirages : sans surnom ni classement (ou niveau estimé),
+  // la création est refusée plutôt que de créer un joueur impossible à peser.
+  if (!profile) redirect("/organisation/joueurs?erreur=profil");
   if (!["player", "referee", "organizer"].includes(role)) redirect("/organisation/joueurs?erreur=role");
   if (viewer.role !== "admin" && role !== "player" && role !== "referee") {
     redirect("/organisation/joueurs?erreur=droits");
@@ -793,9 +802,24 @@ export async function createPlayer(formData: FormData): Promise<void> {
   const userId = id("usr");
   const now = Date.now();
   await write(
-    `INSERT INTO users (id, email, email_index, name, club_id, role, must_change_password, created_at, last_seen_at)
-     VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-    [userId, await encryptField(email), emailIndex, name, viewer.clubId, role, now, now],
+    `INSERT INTO users (id, email, email_index, name, alias, club_id, role, level, weight_estimate,
+                        sports_updated_by, sports_updated_at, must_change_password, created_at, last_seen_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+    [
+      userId,
+      await encryptField(email),
+      emailIndex,
+      name,
+      profile.alias,
+      viewer.clubId,
+      role,
+      profile.level,
+      profile.weightEstimate,
+      viewer.id,
+      now,
+      now,
+      now,
+    ],
   );
   await setPassword(userId, email, password);
   await log(viewer, "user.create", "user", userId, name, `Création du compte ${name} (${role})`);

@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { signUp } from "@/app/actions/auth";
 import { BrandLogo } from "@/components/brand-logo";
 import { Field, Notice } from "@/components/ui";
+import { PasswordField } from "@/components/password-field";
+import { LEVELS } from "@/domain/badminton";
 import { getViewer } from "@/lib/auth";
 import { enabledProviders } from "@/lib/oauth";
 
@@ -14,6 +16,8 @@ const ERRORS: Record<string, string> = {
   existe: "Un compte utilise déjà cette adresse. Connectez-vous plutôt, ou utilisez « Mot de passe oublié » auprès d'un organisateur.",
   trop: "Trop de comptes créés depuis cet appareil. Réessayez dans une heure, ou connectez-vous avec Google.",
   origine: "Inscription refusée : la demande ne venait pas de l'application.",
+  profil:
+    "Renseignez votre surnom et votre profil sportif : un classement fédéral ou, à défaut, un niveau estimé entre 1 et 10.",
 };
 
 const PROVIDERS: Array<{ id: "google" | "apple"; label: string }> = [
@@ -92,25 +96,32 @@ export default async function SignUpPage({
                 placeholder="prenom@exemple.fr"
               />
             </Field>
+            <Field label="Surnom" hint="Nom court utilisé au bord du terrain.">
+              <input className="input" name="alias" required minLength={2} maxLength={40} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Classement fédéral">
+                <select className="select" name="level" defaultValue="">
+                  <option value="">Aucun</option>
+                  {LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Niveau estimé" hint="1 à 10, si vous n'êtes pas classé.">
+                <input className="input" name="weightEstimate" type="number" min={1} max={10} step={0.5} />
+              </Field>
+            </div>
+            <p className="text-[12.5px] leading-relaxed text-muted">
+              Le classement ou le niveau estimé est obligatoire : il sert à équilibrer les paires.
+            </p>
             <Field label="Mot de passe" hint="10 caractères minimum.">
-              <input
-                className="input"
-                type="password"
-                name="password"
-                autoComplete="new-password"
-                required
-                minLength={10}
-              />
+              <PasswordField name="password" autoComplete="new-password" minLength={10} />
             </Field>
             <Field label="Confirmation">
-              <input
-                className="input"
-                type="password"
-                name="confirmation"
-                autoComplete="new-password"
-                required
-                minLength={10}
-              />
+              <PasswordField name="confirmation" autoComplete="new-password" minLength={10} />
             </Field>
             <button type="submit" className="btn-primary w-full">
               Créer mon compte

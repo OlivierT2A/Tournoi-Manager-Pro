@@ -3,6 +3,7 @@ import { requireStaff } from "@/lib/auth";
 import { rows } from "@/lib/db";
 import { decryptField } from "@/lib/crypto";
 import { ROLE_LABELS, type Role } from "@/domain/types";
+import { LEVELS } from "@/domain/badminton";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { createPlayer, deletePlayer, resetPlayerPassword, updatePlayerRole } from "@/app/actions/organisation";
 
@@ -22,6 +23,8 @@ const ERRORS: Record<string, string> = {
   motdepasse: "Le mot de passe doit contenir au moins 10 caractères.",
   role: "Rôle inconnu.",
   dernier: "Impossible de supprimer le dernier administrateur.",
+  profil:
+    "Renseignez le surnom et le profil sportif du joueur : un classement fédéral ou, à défaut, un niveau estimé entre 1 et 10.",
 };
 
 export default async function JoueursPage({
@@ -192,6 +195,22 @@ export default async function JoueursPage({
           </Field>
           <Field label="E-mail">
             <input className="input" name="email" type="email" required />
+          </Field>
+          <Field label="Surnom" hint="Nom court utilisé au bord du terrain.">
+            <input className="input" name="alias" required minLength={2} maxLength={40} />
+          </Field>
+          <Field label="Classement fédéral">
+            <select className="select" name="level" defaultValue="">
+              <option value="">Aucun</option>
+              {LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Niveau estimé" hint="1 à 10, si la personne n'est pas classée.">
+            <input className="input" name="weightEstimate" type="number" min={1} max={10} step={0.5} />
           </Field>
           <Field label="Rôle">
             <select className="select" name="role" defaultValue="player">

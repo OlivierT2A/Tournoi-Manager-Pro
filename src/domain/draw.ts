@@ -245,7 +245,9 @@ function partnerRounds(count: number): Array<Array<[number, number]>> {
 
 /**
  * Compose la ronde suivante : mêmes paires si `pairsRotation = fixed`, sinon le
- * tourniquet garantit un nouveau partenaire à chaque ronde.
+ * tourniquet garantit un nouveau partenaire à chaque ronde. Les paires fixes
+ * suivent le même équilibrage par poids que les poules ; le joueur en trop
+ * (nombre impair) ne joue pas cette ronde.
  */
 export function formTimedRound(
   registrations: RegistrationForDraw[],
@@ -269,11 +271,25 @@ export function formTimedRound(
     return round.map(([a, b]) => makeEntry(registrations[a]!, registrations[b]!));
   }
 
-  const pairs: EntryDraft[] = [];
-  for (let index = 0; index + 1 < registrations.length; index += 2) {
-    pairs.push(makeEntry(registrations[index]!, registrations[index + 1]!));
-  }
-  return pairs;
+  // Paires fixes : même règle que les poules. Les joueurs sont pesés, puis
+  // associés selon le mode choisi (équilibré : le plus fort avec le plus
+  // faible ; homogène : niveaux voisins). La composition ne bouge pas d'une
+  // ronde à l'autre.
+  const paired = buildPairs(
+    registrations.map((registration) => ({
+      item: registration,
+      weight: registration.weight,
+      gender: registration.gender,
+    })),
+    {
+      mode: settings.pairingMode,
+      teamSize: 2,
+      genderAware: settings.discipline === "mixed_doubles",
+    },
+  );
+  return paired.groups
+    .filter((group) => group.length === 2)
+    .map((group) => makeEntry(group[0]!, group[1]!));
 }
 
 export function timedMatchDrafts(entries: EntryDraft[], roundIndex: number, startSeq: number): MatchDraft[] {
