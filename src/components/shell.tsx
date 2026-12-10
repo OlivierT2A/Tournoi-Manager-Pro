@@ -5,15 +5,12 @@ import { NotificationBell } from "./notification-bell";
 import { AndroidAppBanner } from "./android-app-banner";
 import { ROLE_LABELS } from "@/domain/types";
 import type { Viewer } from "@/lib/auth";
-import { listNotifications, unreadNotifications } from "@/lib/queries";
+import { shellData } from "@/lib/queries";
 import { signOut } from "@/app/actions/auth";
 
 export async function Shell({ viewer, children }: { viewer: Viewer; children: ReactNode }) {
   const canOrganize = viewer.role !== "player";
-  const [notifications, unread] = await Promise.all([
-    listNotifications(viewer.id, 20),
-    unreadNotifications(viewer.id),
-  ]);
+  const { notifications, unread } = await shellData(viewer.id, 20);
   const bell = <NotificationBell items={notifications} unread={unread} />;
 
   return (

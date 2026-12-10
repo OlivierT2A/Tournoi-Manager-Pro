@@ -21,7 +21,7 @@ export default async function CompleterProfilPage({
   const params = await searchParams;
 
   // Profil déjà complet, ou compte créé sans fournisseur externe : rien à forcer.
-  if (!(await needsProfileSetup(viewer))) redirect("/accueil");
+  if (!needsProfileSetup(viewer)) redirect("/accueil");
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">

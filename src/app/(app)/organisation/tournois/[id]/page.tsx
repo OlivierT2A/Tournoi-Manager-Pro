@@ -6,10 +6,9 @@ import { rows } from "@/lib/db";
 import { formatDate, formatTime } from "@/lib/format";
 import { DISCIPLINE_LABELS, FORMAT_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
 import { computeStandings, poolLabel } from "@/domain/draw";
-import { getTournament, listEntries, listMatches, listRegistrations, listSeries } from "@/lib/queries";
+import { manageTournamentData } from "@/lib/queries";
 import { buildSeriesBoard } from "@/domain/series";
 import { SeriesPanel } from "@/components/series-panel";
-import { ensureSeriesSchema } from "@/lib/schema";
 import {
   addRegistrationByAdmin,
   addTimedRound,
@@ -77,19 +76,20 @@ export default async function ManageTournamentPage({
   const viewer = await requireStaff();
   const { id } = await params;
   const query = await searchParams;
-  const tournament = await getTournament(id);
+  // Tournoi, inscrits, équipes, matchs, joueurs, séries et pointages : une seule
+  // série de requêtes au lieu de sept.
+  const {
+    tournament,
+    registrations,
+    entries,
+    matches,
+    players,
+    series: seriesRows,
+    attendance,
+  } = await manageTournamentData(id);
   if (!tournament) notFound();
 
   const settings = parseSettings(tournament.settings);
-  await ensureSeriesSchema();
-  const [registrations, entries, matches, players, seriesRows, attendance] = await Promise.all([
-    listRegistrations(id),
-    listEntries(id),
-    listMatches(id),
-    rows<{ id: string; name: string }>("SELECT id, name FROM users WHERE deleted_at IS NULL ORDER BY name LIMIT 300"),
-    listSeries(id),
-    rows<{ registration_id: string }>("SELECT registration_id FROM tournament_attendance WHERE tournament_id = ?", [id]),
-  ]);
 
   const registeredUserIds = new Set(registrations.map((registration) => registration.user_id));
   const available = players.filter((player) => !registeredUserIds.has(player.id));

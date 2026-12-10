@@ -2,23 +2,11 @@ import Link from "next/link";
 import { Badge, Card, CardBody, EmptyState, PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { requireViewer } from "@/lib/auth";
 import { formatDate, formatTime } from "@/lib/format";
-import {
-  listNotifications,
-  myTournaments,
-  nextMatchFor,
-  playerStats,
-  unreadNotifications,
-} from "@/lib/queries";
+import { dashboardData } from "@/lib/queries";
 
 export default async function AccueilPage() {
   const viewer = await requireViewer();
-  const [mine, nextMatch, stats, notifications, unread] = await Promise.all([
-    myTournaments(viewer.id),
-    nextMatchFor(viewer.id),
-    playerStats(viewer.id),
-    listNotifications(viewer.id, 3),
-    unreadNotifications(viewer.id),
-  ]);
+  const { mine, nextMatch, stats, notifications, unread } = await dashboardData(viewer.id);
 
   const upcoming = mine.find((entry) => entry.status !== "finished");
   const firstName = viewer.name.split(" ")[0] ?? viewer.name;

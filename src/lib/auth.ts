@@ -246,6 +246,8 @@ export type Viewer = {
   licence: string | null;
   weightEstimate: number | null;
   mustChangePassword: boolean;
+  /** Le compte est relié à Google, Apple ou Freebuff (et non à un mot de passe). */
+  externalIdentity: boolean;
 };
 
 type ViewerRow = {
@@ -262,6 +264,7 @@ type ViewerRow = {
   licence: string | null;
   weight_estimate: number | null;
   must_change_password: number;
+  external_identity: number;
 };
 
 export const getViewer = cache(async (): Promise<Viewer | null> => {
@@ -272,7 +275,9 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
   const found = await getDb()
     .prepare(
       `SELECT u.id, u.email, u.name, u.alias, u.phone, u.gender, u.role, u.club_id, c.name AS club_name,
-              u.level, u.licence, u.weight_estimate, u.must_change_password
+              u.level, u.licence, u.weight_estimate, u.must_change_password,
+              EXISTS(SELECT 1 FROM auth_identities ai
+                      WHERE ai.user_id = u.id AND ai.provider <> 'password') AS external_identity
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          LEFT JOIN clubs c ON c.id = u.club_id
@@ -295,6 +300,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     licence: found.licence,
     weightEstimate: found.weight_estimate,
     mustChangePassword: found.must_change_password === 1,
+    externalIdentity: found.external_identity === 1,
   };
 });
 
@@ -303,17 +309,15 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
  * on le lui demande à la première connexion, avant qu'il puisse s'inscrire ou
  * jouer, sinon les tirages ne peuvent pas équilibrer les paires.
  */
-export async function needsProfileSetup(viewer: Viewer): Promise<boolean> {
+export function needsProfileSetup(viewer: Viewer): boolean {
   const complete =
     Boolean(viewer.alias) &&
     (viewer.gender === "female" || viewer.gender === "male") &&
     (Boolean(viewer.level) || viewer.weightEstimate !== null);
   if (complete) return false;
-  const external = await getDb()
-    .prepare("SELECT 1 AS ok FROM auth_identities WHERE user_id = ? AND provider <> 'password' LIMIT 1")
-    .bind(viewer.id)
-    .first<{ ok: number }>();
-  return Boolean(external);
+  // `externalIdentity` vient de la requête de session : pas d'aller-retour en
+  // plus à chaque page.
+  return viewer.externalIdentity;
 }
 
 export async function requireViewer(): Promise<Viewer> {

@@ -55,6 +55,29 @@ export async function value<T>(query: string, params: unknown[] = []): Promise<T
   return (first as T) ?? null;
 }
 
+export type Statement = { query: string; params?: unknown[] };
+
+/**
+ * Exécute plusieurs requêtes indépendantes en **un seul** aller-retour vers la
+ * base. Chaque requête D1 coûte un aller-retour : les regrouper est le moyen le
+ * plus sûr de raccourcir l'affichage d'une page. Les résultats reviennent dans
+ * l'ordre des requêtes.
+ */
+export async function batchRows<T = Row>(statements: Statement[]): Promise<T[][]> {
+  if (statements.length === 0) return [];
+  const db = getDb();
+  const prepared = statements.map(({ query, params }) =>
+    params && params.length > 0 ? db.prepare(query).bind(...params) : db.prepare(query),
+  );
+  const results = await db.batch<Row>(prepared);
+  return results.map((result) => (result.results ?? []) as T[]);
+}
+
+/** Première ligne d'un résultat de `batchRows`, ou `null`. */
+export function firstOf<T>(rows: Row[] | undefined): T | null {
+  return rows && rows.length > 0 ? (rows[0] as T) : null;
+}
+
 export async function write(query: string, params: unknown[] = []): Promise<void> {
   const statement = params.length > 0 ? getDb().prepare(query).bind(...params) : getDb().prepare(query);
   await statement.run();

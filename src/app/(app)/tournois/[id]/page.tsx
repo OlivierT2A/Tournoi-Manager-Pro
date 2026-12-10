@@ -5,14 +5,7 @@ import { requireViewer } from "@/lib/auth";
 import { formatDate, formatTime } from "@/lib/format";
 import { DISCIPLINE_LABELS, FORMAT_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
 import { computeStandings, poolLabel } from "@/domain/draw";
-import {
-  getTournament,
-  listEntries,
-  listMatches,
-  listRegistrations,
-  myEntryIds,
-  myRegistration,
-} from "@/lib/queries";
+import { tournamentOverview } from "@/lib/queries";
 import { cancelRegistration, registerToTournament } from "@/app/actions/player";
 import { proposeScore, respondScore } from "@/app/actions/scores";
 import { selfCheckIn } from "@/app/actions/series";
@@ -45,17 +38,14 @@ export default async function TournamentPage({
   const viewer = await requireViewer();
   const { id } = await params;
   const query = await searchParams;
-  const tournament = await getTournament(id);
+  // Tournoi, inscrits, équipes, matchs et ma place : une seule série de requêtes.
+  const { tournament, registrations, entries, matches, registration, myEntries } = await tournamentOverview(
+    id,
+    viewer.id,
+  );
   if (!tournament) notFound();
 
   const settings = parseSettings(tournament.settings);
-  const [registrations, entries, matches, registration, myEntries] = await Promise.all([
-    listRegistrations(id),
-    listEntries(id),
-    listMatches(id),
-    myRegistration(id, viewer.id),
-    myEntryIds(id, viewer.id),
-  ]);
   const myEntrySet = new Set(myEntries);
   const scoreMessage = query.score ? MESSAGES[query.score] : undefined;
   const scoreFailing =

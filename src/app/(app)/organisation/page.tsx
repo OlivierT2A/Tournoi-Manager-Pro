@@ -3,7 +3,7 @@ import { Badge, Card, EmptyState, Notice, PageHeader, SectionTitle, Stat } from 
 import { requireStaff } from "@/lib/auth";
 import { formatTime } from "@/lib/format";
 import { parseSettings } from "@/domain/types";
-import { listMatches, listTournaments } from "@/lib/queries";
+import { todayMatches } from "@/lib/queries";
 import { enterScore, startMatch } from "@/app/actions/organisation";
 
 export default async function AujourdhuiPage({
@@ -13,10 +13,8 @@ export default async function AujourdhuiPage({
 }) {
   await requireStaff();
   const query = await searchParams;
-  const tournaments = await listTournaments({ status: ["running", "open"] });
-  const withMatches = await Promise.all(
-    tournaments.map(async (tournament) => ({ tournament, matches: await listMatches(tournament.id) })),
-  );
+  const withMatches = await todayMatches();
+  const tournaments = withMatches.map(({ tournament }) => tournament);
 
   const rows = withMatches.flatMap(({ tournament, matches }) =>
     matches.map((match) => ({ match, tournament })),

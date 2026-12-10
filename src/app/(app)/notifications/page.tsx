@@ -1,15 +1,12 @@
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requireViewer } from "@/lib/auth";
 import { formatDateFull } from "@/lib/format";
-import { listNotifications, unreadNotifications } from "@/lib/queries";
+import { notificationFeed } from "@/lib/queries";
 import { markNotificationsRead } from "@/app/actions/player";
 
 export default async function NotificationsPage() {
   const viewer = await requireViewer();
-  const [notifications, unread] = await Promise.all([
-    listNotifications(viewer.id, 50),
-    unreadNotifications(viewer.id),
-  ]);
+  const { notifications, unread } = await notificationFeed(viewer.id, 50);
 
   return (
     <div>

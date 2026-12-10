@@ -3,7 +3,7 @@ import { Badge, Card, EmptyState, Notice, PageHeader } from "@/components/ui";
 import { requireViewer } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { DISCIPLINE_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
-import { listTournaments, myTournaments, registrationCounts } from "@/lib/queries";
+import { tournamentIndex } from "@/lib/queries";
 
 const FILTERS = [
   { key: "avenir", label: "À venir" },
@@ -20,11 +20,7 @@ export default async function TournoisPage({
   const params = await searchParams;
   const view = params.vue ?? "avenir";
 
-  const [tournaments, counts, mine] = await Promise.all([
-    listTournaments(),
-    registrationCounts(),
-    myTournaments(viewer.id),
-  ]);
+  const { tournaments, counts, mine } = await tournamentIndex(viewer.id);
 
   const mineById = new Map(mine.map((entry) => [entry.id, entry.registration_status]));
   const now = Date.now();
