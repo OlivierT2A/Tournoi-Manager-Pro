@@ -922,6 +922,79 @@ export async function createVenue(formData: FormData): Promise<void> {
   redirect("/organisation/gymnases?cree=ok");
 }
 
+export async function updateVenue(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const venueId = String(formData.get("venueId") ?? "");
+  const name = cleanText(formData.get("name"), 120);
+  if (!venueId) redirect("/organisation/gymnases?erreur=introuvable");
+  if (name.length < 2) redirect(`/organisation/gymnases?erreur=nom&gymnase=${venueId}`);
+
+  const venue = await row<{ name: string }>("SELECT name FROM venues WHERE id = ?", [venueId]);
+  if (!venue) redirect("/organisation/gymnases?erreur=introuvable");
+
+  await write(
+    `UPDATE venues SET name = ?, address = ?, city = ?, postal_code = ?, phone = ?, email = ?
+      WHERE id = ?`,
+    [
+      name,
+      cleanText(formData.get("address"), 200) || null,
+      cleanText(formData.get("city"), 80) || null,
+      cleanText(formData.get("postalCode"), 16) || null,
+      await encryptField(cleanText(formData.get("phone"), 40) || null),
+      await encryptField(cleanText(formData.get("email"), 254) || null),
+      venueId,
+    ],
+  );
+  await log(viewer, "venue.update", "venue", venueId, name, `Gymnase ${name} modifié`);
+  revalidatePath("/organisation/gymnases");
+  redirect("/organisation/gymnases?modifie=ok");
+}
+
+export async function setVenueActive(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const venueId = String(formData.get("venueId") ?? "");
+  const venue = await row<{ name: string; is_active: number }>(
+    "SELECT name, is_active FROM venues WHERE id = ?",
+    [venueId],
+  );
+  if (!venue) redirect("/organisation/gymnases?erreur=introuvable");
+
+  const active = venue.is_active ? 0 : 1;
+  await write("UPDATE venues SET is_active = ? WHERE id = ?", [active, venueId]);
+  await log(
+    viewer,
+    "venue.active",
+    "venue",
+    venueId,
+    venue.name,
+    active ? `Gymnase ${venue.name} réactivé` : `Gymnase ${venue.name} désactivé`,
+  );
+  revalidatePath("/organisation/gymnases");
+  redirect(`/organisation/gymnases?${active ? "reactive" : "desactive"}=ok`);
+}
+
+export async function deleteVenue(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const venueId = String(formData.get("venueId") ?? "");
+  if (!venueId) redirect("/organisation/gymnases?erreur=introuvable");
+
+  const venue = await row<{ name: string }>("SELECT name FROM venues WHERE id = ?", [venueId]);
+  if (!venue) redirect("/organisation/gymnases?erreur=introuvable");
+
+  const used = await row<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM tournaments WHERE venue_id = ?",
+    [venueId],
+  );
+  if ((used?.total ?? 0) > 0) {
+    redirect(`/organisation/gymnases?erreur=utilise&tournois=${used!.total}`);
+  }
+
+  await write("DELETE FROM venues WHERE id = ?", [venueId]);
+  await log(viewer, "venue.delete", "venue", venueId, venue.name, `Gymnase ${venue.name} supprimé`);
+  revalidatePath("/organisation/gymnases");
+  redirect(`/organisation/gymnases?supprime=${encodeURIComponent(venue.name)}`);
+}
+
 /* -------------------------------------------------------------------------- */
 /*                                  Annonces                                  */
 /* -------------------------------------------------------------------------- */
