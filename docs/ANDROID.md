@@ -123,9 +123,9 @@ reconnaisse une **mise à jour** au lieu de refuser l'installation.
 | Application | `fr.cbab.tournois` |
 | Version | `1.2.0` (`versionCode 5`) |
 | Alias de clé | `cbab` |
-| Clé | `android/app/cbab-release.jks` (ignorée par Git) |
-| Mots de passe | `android/keystore.properties` (ignoré par Git) |
-| Empreinte SHA-256 | `12:76:DE:30:…:73:61:F5` (voir `.secrets/android-signing.txt`) |
+| Clé | `android/app/cbab-release.jks` (versionnée) |
+| Mots de passe | `android/keystore.properties` (versionné) |
+| Empreinte SHA-256 | `12:76:DE:30:…:73:61:F5` (voir `.secrets/android-signing.txt`, versionné) |
 
 **Clé régénérée le 10 décembre 2026.** L'ancienne clé (`01:e063b2…1851d`) n'est plus
 disponible : l'APK 1.2.0 porte une nouvelle signature, donc Android refuse de le poser
@@ -136,14 +136,17 @@ par-dessus l'ancienne application. Une seule fois pour chaque téléphone :
 2. installer l'APK 1.2.0 depuis `/telecharger` ;
 3. se reconnecter.
 
-À partir de la 1.2.0, conservez `android/app/cbab-release.jks` et
-`android/keystore.properties` hors de cet environnement : sans cette clé, les mises à
-jour suivantes demanderaient la même désinstallation.
+**Depuis le 10 décembre 2026, la clé et ses mots de passe sont versionnés** dans ce
+dépôt privé : `android/app/cbab-release.jks`, `android/keystore.properties` et le
+récapitulatif `.secrets/android-signing.txt`. Le choix est assumé : l'application n'est
+pas diffusée sur le Play Store ni à grande échelle, et perdre la clé coûte une
+désinstallation à chaque téléphone. La conséquence à connaître : toute personne qui
+peut écrire dans le dépôt peut signer une mise à jour de l'application. Si le dépôt
+devenait public, retirer ces trois fichiers de l'historique ou régénérer la clé.
 
 Le fichier `keystore.properties` contient `storeFile`, `storePassword`, `keyAlias` et
 `keyPassword`. En CI, les mêmes valeurs passent par les variables `CBAB_KEYSTORE`,
-`CBAB_KEYSTORE_PASSWORD`, `CBAB_KEY_ALIAS` et `CBAB_KEY_PASSWORD` : aucun secret n'a
-besoin d'entrer dans le dépôt.
+`CBAB_KEYSTORE_PASSWORD`, `CBAB_KEY_ALIAS` et `CBAB_KEY_PASSWORD`.
 
 ```bash
 cd android

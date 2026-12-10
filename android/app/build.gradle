@@ -1,7 +1,7 @@
 apply plugin: 'com.android.application'
 
 // Signature de diffusion : les valeurs viennent de `android/keystore.properties`
-// (ignoré par Git) ou, en CI, des variables CBAB_KEYSTORE*, jamais du dépôt.
+// (versionné dans ce dépôt privé) ou, en CI, des variables CBAB_KEYSTORE*.
 def keystorePropertiesFile = rootProject.file("keystore.properties")
 def keystoreProperties = new Properties()
 if (keystorePropertiesFile.exists()) {

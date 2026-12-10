@@ -9,7 +9,9 @@ dist/
 coverage/
 
 .dev.vars
-.secrets/
+.secrets/*
+# La clé de signature est versionnée volontairement (voir docs/ANDROID.md)
+!.secrets/android-signing.txt
 .env
 .env.*
 !.env.example
@@ -19,14 +21,15 @@ coverage/
 *.tsbuildinfo
 next-env.d.ts
 
-# Android (Capacitor) : sorties de build et secrets de signature
+# Android (Capacitor) : sorties de build
 android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
-android/keystore.properties
 android/app/google-services.json
-*.jks
+# Clé de signature et mots de passe (android/app/cbab-release.jks,
+# android/keystore.properties) : versionnés volontairement dans ce dépôt privé,
+# l'application n'étant pas diffusée sur le Play Store. Voir docs/ANDROID.md.
 *.keystore
 *.aab
 *.apk

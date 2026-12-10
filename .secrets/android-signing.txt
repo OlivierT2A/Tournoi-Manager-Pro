@@ -1,0 +1,7 @@
+CBAB Tournois — clé de signature (générée le 2026-12-10)
+storeFile: android/app/cbab-release.jks
+alias: cbab
+password: YLLqp6DI9SLq87USNKyerkeK69h5
+
+Empreinte SHA-256 :
+	 SHA256: 12:76:DE:30:1E:39:BC:80:5A:AA:F0:CE:1E:13:10:8D:95:6C:0D:33:DF:14:DD:54:C7:83:2F:D1:EF:73:61:F5
