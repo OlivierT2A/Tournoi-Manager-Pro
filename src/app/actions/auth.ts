@@ -82,6 +82,7 @@ export async function signUp(formData: FormData): Promise<void> {
   // Profil demandé dès l'inscription : surnom, puis classement ou niveau estimé.
   const profile = parseSportsProfile({
     alias: formData.get("alias"),
+    gender: formData.get("gender"),
     level: formData.get("level"),
     weightEstimate: formData.get("weightEstimate"),
   });
@@ -104,15 +105,16 @@ export async function signUp(formData: FormData): Promise<void> {
   const now = Date.now();
   try {
     await write(
-      `INSERT INTO users (id, email, email_index, name, alias, club_id, role, level, weight_estimate,
+      `INSERT INTO users (id, email, email_index, name, alias, gender, club_id, role, level, weight_estimate,
                           sports_updated_by, sports_updated_at, created_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'player', ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'player', ?, ?, ?, ?, ?, ?)`,
       [
         userId,
         await encryptField(normalizeEmail(email)),
         emailIndex,
         name,
         profile.alias,
+        profile.gender,
         club?.id ?? null,
         profile.level,
         profile.weightEstimate,

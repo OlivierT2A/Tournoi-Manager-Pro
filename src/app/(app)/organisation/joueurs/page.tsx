@@ -24,7 +24,7 @@ const ERRORS: Record<string, string> = {
   role: "Rôle inconnu.",
   dernier: "Impossible de supprimer le dernier administrateur.",
   profil:
-    "Renseignez le surnom et le profil sportif du joueur : un classement fédéral ou, à défaut, un niveau estimé entre 1 et 10.",
+    "Renseignez le surnom, le sexe et le profil sportif du joueur : un classement fédéral ou, à défaut, un niveau estimé entre 1 et 10.",
 };
 
 export default async function JoueursPage({
@@ -198,6 +198,13 @@ export default async function JoueursPage({
           </Field>
           <Field label="Surnom" hint="Nom court utilisé au bord du terrain.">
             <input className="input" name="alias" required minLength={2} maxLength={40} />
+          </Field>
+          <Field label="Sexe">
+            <select className="select" name="gender" required defaultValue="">
+              <option value="">À choisir</option>
+              <option value="female">Femme</option>
+              <option value="male">Homme</option>
+            </select>
           </Field>
           <Field label="Classement fédéral">
             <select className="select" name="level" defaultValue="">

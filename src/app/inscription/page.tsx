@@ -17,7 +17,7 @@ const ERRORS: Record<string, string> = {
   trop: "Trop de comptes créés depuis cet appareil. Réessayez dans une heure, ou connectez-vous avec Google.",
   origine: "Inscription refusée : la demande ne venait pas de l'application.",
   profil:
-    "Renseignez votre surnom et votre profil sportif : un classement fédéral ou, à défaut, un niveau estimé entre 1 et 10.",
+    "Renseignez votre surnom, votre sexe et votre profil sportif : un classement fédéral ou, à défaut, un niveau estimé entre 1 et 10.",
 };
 
 const PROVIDERS: Array<{ id: "google" | "apple"; label: string }> = [
@@ -99,6 +99,13 @@ export default async function SignUpPage({
             <Field label="Surnom" hint="Nom court utilisé au bord du terrain.">
               <input className="input" name="alias" required minLength={2} maxLength={40} />
             </Field>
+            <Field label="Sexe" hint="Sert aux tableaux hommes, dames et au double mixte.">
+              <select className="select" name="gender" required defaultValue="">
+                <option value="">À choisir</option>
+                <option value="female">Femme</option>
+                <option value="male">Homme</option>
+              </select>
+            </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Classement fédéral">
                 <select className="select" name="level" defaultValue="">
@@ -115,7 +122,7 @@ export default async function SignUpPage({
               </Field>
             </div>
             <p className="text-[12.5px] leading-relaxed text-muted">
-              Le classement ou le niveau estimé est obligatoire : il sert à équilibrer les paires.
+              Le sexe et le classement (ou le niveau estimé) sont obligatoires : ils servent à équilibrer les paires et à former les tableaux.
             </p>
             <Field label="Mot de passe" hint="10 caractères minimum.">
               <PasswordField name="password" autoComplete="new-password" minLength={10} />

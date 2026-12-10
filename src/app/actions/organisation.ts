@@ -780,6 +780,7 @@ export async function createPlayer(formData: FormData): Promise<void> {
   const password = String(formData.get("password") ?? "").slice(0, 256);
   const profile = parseSportsProfile({
     alias: formData.get("alias"),
+    gender: formData.get("gender"),
     level: formData.get("level"),
     weightEstimate: formData.get("weightEstimate"),
   });
@@ -802,15 +803,16 @@ export async function createPlayer(formData: FormData): Promise<void> {
   const userId = id("usr");
   const now = Date.now();
   await write(
-    `INSERT INTO users (id, email, email_index, name, alias, club_id, role, level, weight_estimate,
+    `INSERT INTO users (id, email, email_index, name, alias, gender, club_id, role, level, weight_estimate,
                         sports_updated_by, sports_updated_at, must_change_password, created_at, last_seen_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
     [
       userId,
       await encryptField(email),
       emailIndex,
       name,
       profile.alias,
+      profile.gender,
       viewer.clubId,
       role,
       profile.level,
