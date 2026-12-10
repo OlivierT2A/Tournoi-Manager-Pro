@@ -13,7 +13,7 @@
     "db:seed": "node scripts/seed.mjs",
     "key:generate": "node scripts/generate-key.mjs",
     "icons": "node scripts/make-icons.mjs",
-    "brand": "node scripts/make-brand.mjs",
+    "firebase:check": "node scripts/check-firebase.mjs",    "brand": "node scripts/make-brand.mjs",
     "android:sync": "cap sync android",
     "android:open": "cap open android",
     "test": "vitest run"

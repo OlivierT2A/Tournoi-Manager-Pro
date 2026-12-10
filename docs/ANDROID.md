@@ -176,6 +176,9 @@ Le jour où le club ajoute `google-services.json`, il compile la **1.2.0** (ou c
 
 ### Ce qu'il reste à faire (une seule fois, par le club)
 
+Le guide pas à pas, avec les vérifications et les pannes courantes, est dans
+[`docs/FIREBASE.md`](FIREBASE.md).
+
 1. **Créer le projet Firebase** (console Firebase) et y ajouter une application Android
    `fr.cbab.tournois`.
 2. **Télécharger `google-services.json`** et le poser dans `android/app/` (ignoré par Git).
