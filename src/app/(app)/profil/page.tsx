@@ -6,6 +6,7 @@ import { decryptField } from "@/lib/crypto";
 import { LICENCE_LABELS, LICENCE_STATUSES, LEVELS } from "@/domain/badminton";
 import { updateProfile } from "@/app/actions/player";
 import { BiometricEnrollment } from "@/components/native-auth";
+import { SubmitButton } from "@/components/submit-button";
 
 const MESSAGES: Record<string, string> = {
   ok: "Votre profil est à jour.",
@@ -64,11 +65,17 @@ export default async function ProfilPage({
                 <input className="input" name="alias" defaultValue={viewer.alias ?? ""} />
               </Field>
               <Field label="Téléphone" hint="Sert à vous joindre au bord du terrain.">
-                <input className="input" name="phone" type="tel" defaultValue="" placeholder="06 12 34 56 78" />
+                <input
+                  className="input"
+                  name="phone"
+                  type="tel"
+                  defaultValue={viewer.phone ?? ""}
+                  placeholder="06 12 34 56 78"
+                />
               </Field>
               <div className="grid grid-cols-2 gap-3.5">
                 <Field label="Sexe">
-                  <select className="select" name="gender" defaultValue="">
+                  <select className="select" name="gender" defaultValue={viewer.gender ?? ""}>
                     <option value="">Non précisé</option>
                     <option value="female">Femme</option>
                     <option value="male">Homme</option>
@@ -110,9 +117,7 @@ export default async function ProfilPage({
               </div>
             </div>
             <div className="mt-4 flex justify-end">
-              <button type="submit" className="btn-primary">
-                Enregistrer
-              </button>
+              <SubmitButton label="Enregistrer" />
             </div>
           </form>
         </Card>

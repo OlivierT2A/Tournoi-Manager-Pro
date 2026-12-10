@@ -237,6 +237,7 @@ export type Viewer = {
   email: string;
   name: string;
   alias: string | null;
+  phone: string | null;
   gender: string | null;
   role: Role;
   clubId: string | null;
@@ -252,6 +253,7 @@ type ViewerRow = {
   email: string;
   name: string;
   alias: string | null;
+  phone: string | null;
   gender: string | null;
   role: Role;
   club_id: string | null;
@@ -269,7 +271,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
   const hash = await sha256Hex(token);
   const found = await getDb()
     .prepare(
-      `SELECT u.id, u.email, u.name, u.alias, u.gender, u.role, u.club_id, c.name AS club_name,
+      `SELECT u.id, u.email, u.name, u.alias, u.phone, u.gender, u.role, u.club_id, c.name AS club_name,
               u.level, u.licence, u.weight_estimate, u.must_change_password
          FROM sessions s
          JOIN users u ON u.id = s.user_id
@@ -284,6 +286,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     email: (await decryptField(found.email)) ?? "",
     name: found.name,
     alias: found.alias,
+    phone: await decryptField(found.phone),
     gender: found.gender,
     role: found.role,
     clubId: found.club_id,
