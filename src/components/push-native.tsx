@@ -52,8 +52,11 @@ declare global {
   }
 }
 
-/** Première version de l'APK compilée avec Firebase (`google-services.json`). */
-const FCM_MIN_VERSION = "1.2.0";
+/**
+ * Premier `versionCode` compilé avec Firebase (`google-services.json`).
+ * Un APK plus ancien n'appelle jamais `register()`.
+ */
+const FCM_MIN_BUILD = 6;
 
 function dataUrl(payload: unknown): string | null {
   const notification = (payload as { notification?: { data?: Record<string, unknown> } })?.notification;
@@ -61,25 +64,13 @@ function dataUrl(payload: unknown): string | null {
   return typeof url === "string" && url.startsWith("/") ? url : null;
 }
 
-/** Vrai si `version` est plus ancienne que `minimum` (comparaison 1.2.3). */
-function isOlder(version: string, minimum: string): boolean {
-  const left = version.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  const right = minimum.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    const a = left[index] ?? 0;
-    const b = right[index] ?? 0;
-    if (a !== b) return a < b;
-  }
-  return false;
-}
-
 /** L'APK installé embarque-t-il Firebase ? Sinon `register()` tuerait l'appli. */
 async function apkSupportsPush(bridge: CapacitorBridge): Promise<boolean> {
   try {
     const info = await bridge.Plugins?.App?.getInfo?.();
-    const version = info?.version ?? "";
-    if (!version) return false;
-    return !isOlder(version, FCM_MIN_VERSION);
+    const build = Number.parseInt(info?.build ?? "", 10);
+    if (!Number.isFinite(build) || build < FCM_MIN_BUILD) return false;
+    return true;
   } catch {
     return false;
   }

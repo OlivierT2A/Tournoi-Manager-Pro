@@ -66,11 +66,18 @@ vérifie que le paquet est le bon ; il n'affiche aucun contenu sensible.
 Vérification : connecté, la route `/api/push` doit répondre `"push": true`.
 Déconnecté, elle répond `"push": false` (normal).
 
-## 6. Compiler l'APK 1.2.0
+## 6. Compiler l'APK avec Firebase
 
-C'est la seule version dont le push s'active : `FCM_MIN_VERSION` dans
-`src/components/push-native.tsx` vaut `1.2.0`, et `android/app/build.gradle`
-porte déjà `versionCode 5` / `versionName "1.2.0"`.
+L'APK 1.2.0 (code 5) déjà publié n'embarque **pas** Firebase : il ne peut pas
+recevoir de push. Le push s'active à partir du **`versionCode 6`**
+(`FCM_MIN_BUILD` dans `src/components/push-native.tsx`).
+
+Avant de compiler, montez la version dans `android/app/build.gradle` :
+
+```gradle
+versionCode 6
+versionName "1.2.1"
+```
 
 ```bash
 CAPACITOR_SERVER_URL=https://cbab-tournament.freebuff.page npm run android:sync
@@ -83,9 +90,9 @@ Puis mettez à jour la version, le code, la taille et l'empreinte SHA-256 dans
 `src/app/telecharger/page.tsx`, supprimez l'ancien APK, et redéployez.
 
 **Ordre à respecter** : le secret (étape 5) peut être posé avant l'APK, les
-téléphones en 1.1.x ne s'enregistrent pas. En revanche, ne compilez **jamais**
-une 1.2.0 sans `google-services.json` : l'application se fermerait après la
-connexion.
+APK en code 5 ou moins ne s'enregistrent pas. En revanche, ne compilez **jamais**
+un APK en code 6 sans `google-services.json` : l'application se fermerait après
+la connexion.
 
 ## 7. Tester de bout en bout
 

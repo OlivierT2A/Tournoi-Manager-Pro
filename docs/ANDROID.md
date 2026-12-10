@@ -64,7 +64,7 @@ L'APK signé est servi par le site lui-même, sans Play Store :
 | Élément | Valeur |
 | --- | --- |
 | Page | `/telecharger` (publique, accessible sans compte) |
-| Fichier | `public/download/cbab-tournois-1.1.1.apk` (versionné, ~4,9 Mo) |
+| Fichier | `public/download/cbab-tournois-1.2.0.apk` (versionné, ~7,2 Mo) |
 | Entrées | page de connexion, carte « Application Android » du profil, pied de la barre latérale |
 
 Après chaque nouvelle compilation release, republier le fichier :
@@ -121,11 +121,24 @@ reconnaisse une **mise à jour** au lieu de refuser l'installation.
 | Élément | Valeur |
 | --- | --- |
 | Application | `fr.cbab.tournois` |
-| Version | `1.1.1` (`versionCode 3`, icône du club) |
+| Version | `1.2.0` (`versionCode 5`) |
 | Alias de clé | `cbab` |
 | Clé | `android/app/cbab-release.jks` (ignorée par Git) |
 | Mots de passe | `android/keystore.properties` (ignoré par Git) |
-| Empreinte SHA-256 | voir `.secrets/android-signing.txt` |
+| Empreinte SHA-256 | `12:76:DE:30:…:73:61:F5` (voir `.secrets/android-signing.txt`) |
+
+**Clé régénérée le 10 décembre 2026.** L'ancienne clé (`01:e063b2…1851d`) n'est plus
+disponible : l'APK 1.2.0 porte une nouvelle signature, donc Android refuse de le poser
+par-dessus l'ancienne application. Une seule fois pour chaque téléphone :
+
+1. désinstaller « CBAB Tournois » (les données du club sont sur le serveur, rien n'est
+   perdu) ;
+2. installer l'APK 1.2.0 depuis `/telecharger` ;
+3. se reconnecter.
+
+À partir de la 1.2.0, conservez `android/app/cbab-release.jks` et
+`android/keystore.properties` hors de cet environnement : sans cette clé, les mises à
+jour suivantes demanderaient la même désinstallation.
 
 Le fichier `keystore.properties` contient `storeFile`, `storePassword`, `keyAlias` et
 `keyPassword`. En CI, les mêmes valeurs passent par les variables `CBAB_KEYSTORE`,
@@ -166,13 +179,13 @@ téléphones.
 Correctif dans `src/components/push-native.tsx` : `register()` n'est appelé que si
 
 1. le serveur a un compte de service (`GET /api/push` → `push: true`),
-2. l'APK installé est **au moins la version 1.2.0**, c'est-à-dire compilé avec
-   `google-services.json` (`FCM_MIN_VERSION`),
+2. l'APK installé a un `versionCode` **au moins égal à 6**, le premier compilé avec
+   `google-services.json` (`FCM_MIN_BUILD`),
 3. la permission de notification est accordée.
 
-Conséquence : un APK 1.1.x n'appelle plus jamais Firebase et ne peut plus se fermer.
-Le jour où le club ajoute `google-services.json`, il compile la **1.2.0** (ou change
-`FCM_MIN_VERSION` en même temps que la version de l'APK).
+Conséquence : l'APK 1.2.0 (code 5), publié sans Firebase, n'appelle jamais Firebase et
+ne peut plus se fermer. Le jour où le club ajoute `google-services.json`, il compile un
+APK en **code 6** : c'est celui-là que le push active.
 
 ### Ce qu'il reste à faire (une seule fois, par le club)
 
@@ -227,6 +240,15 @@ débogage : il s'installe sur un téléphone pour recette, pas pour le Play Stor
 médaillon déposé dans `public/brand/logo-source.jpg` ; l'APK **1.1.1 / code 3** est signé
 avec la **même clé** (`01e063b2…1851d`) et l'icône du lanceur extraite de l'APK est bien le
 nouveau médaillon (avant-plan adaptatif sur fond `#0B3B44`).
+
+**Vérifié le 10 décembre 2026 (APK 1.2.0)** : `scripts/android-sdk-setup.sh` installe le JDK 21 et
+le SDK Android dans le dossier personnel (aucun droit root ici), puis `./gradlew assembleRelease`
+produit `app-release.apk` en 1 min 44 (`BUILD SUCCESSFUL`, 288 tâches). `aapt2` confirme
+`fr.cbab.tournois`, `versionCode 5`, `versionName 1.2.0` ; `apksigner` confirme la nouvelle clé
+`CN=CBAB Tournois` (SHA-256 `12:76:de:30…61f5`) ; `assets/capacitor.config.json` pointe bien sur
+`https://cbab-tournament.freebuff.page`. L'APK est copié dans
+`public/download/cbab-tournois-1.2.0.apk` (7 523 465 octets, SHA-256
+`8599d576…`).
 
 **Non vérifié** : aucune installation sur un téléphone réel ni rendu de la coque
 (WebView, clavier, retour arrière) ; l'envoi push réel attend le compte Firebase du club

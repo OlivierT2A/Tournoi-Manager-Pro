@@ -17,9 +17,9 @@ android {
         applicationId "fr.cbab.tournois"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // 1.2.0 / code 5 : première version compilée AVEC google-services.json.
-        // Le push natif ne s'active qu'à partir de cette version (FCM_MIN_VERSION)
-        // et seulement si le site a le secret FCM_SERVICE_ACCOUNT.
+        // 1.2.0 / code 5 : publiée SANS Firebase. Pour activer le push, compilez
+        // en code 6 avec google-services.json (voir docs/FIREBASE.md). Le push
+        // natif ne s'active qu'à partir du code 6 (FCM_MIN_BUILD).
         versionCode 5
         versionName "1.2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
