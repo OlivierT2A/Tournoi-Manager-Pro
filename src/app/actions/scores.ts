@@ -19,6 +19,7 @@ import { sendPushToUsers } from "@/lib/push";
 import { getTournament } from "@/lib/queries";
 import { cleanText, clampInt } from "@/lib/security";
 import { advanceBracketWinner } from "@/lib/bracket";
+import { ensureSeriesSchema } from "@/lib/schema";
 
 type Tournament = NonNullable<Awaited<ReturnType<typeof getTournament>>>;
 
@@ -75,6 +76,7 @@ async function notifyMatch(userIds: string[], title: string, body: string, tourn
 function refresh(tournamentId: string): void {
   revalidatePath(`/tournois/${tournamentId}`);
   revalidatePath(`/organisation/tournois/${tournamentId}`);
+  revalidatePath(`/ecran/${tournamentId}`);
   revalidatePath("/organisation");
 }
 
@@ -88,6 +90,7 @@ async function log(viewer: Viewer, action: string, matchId: string, summary: str
 
 /** Une équipe du match propose son score ; l'adversaire devra le confirmer. */
 export async function proposeScore(formData: FormData): Promise<void> {
+  await ensureSeriesSchema();
   const viewer = await requireViewer();
   const returnTo = safeReturn(formData);
   const tournamentId = cleanText(formData.get("tournamentId"), 80);
@@ -109,12 +112,14 @@ export async function proposeScore(formData: FormData): Promise<void> {
     entry_b: string | null;
     status: string;
     pending_by: string | null;
+    forfeit_side: string | null;
   }>(
-    `SELECT entry_a, entry_b, status, pending_by FROM matches
+    `SELECT entry_a, entry_b, status, pending_by, forfeit_side FROM matches
       WHERE id = ? AND tournament_id = ? AND phase <> 'league'`,
     [matchId, tournamentId],
   );
   if (!match) fail(returnTo, "introuvable");
+  if (match.forfeit_side) fail(returnTo, "forfait");
   if (match.status === "finished") fail(returnTo, "fini");
 
   // L'appartenance au match passe avant l'attente : un joueur extérieur reçoit
@@ -143,6 +148,7 @@ export async function proposeScore(formData: FormData): Promise<void> {
 
 /** L'équipe adverse confirme (le match compte) ou refuse (la proposition tombe). */
 export async function respondScore(formData: FormData): Promise<void> {
+  await ensureSeriesSchema();
   const viewer = await requireViewer();
   const returnTo = safeReturn(formData);
   const tournamentId = cleanText(formData.get("tournamentId"), 80);

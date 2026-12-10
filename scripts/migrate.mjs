@@ -95,6 +95,20 @@ if (ladderRegistrations.length > 0) {
   console.log("0007_defi_ladder_registrations.sql : appliquée.");
 }
 
+// 0009 ajoute les séries, le chrono, les forfaits et le pointage : la table
+// `series` arrive avec les colonnes de match qui vont avec.
+const seriesTables = executeJson(
+  "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'series'",
+);
+const matchColumns = executeJson("PRAGMA table_info(matches)");
+const hasSeriesColumn = matchColumns.some((column) => column.name === "series_id");
+if (seriesTables.length > 0 && hasSeriesColumn) {
+  console.log("0009_series.sql : déjà appliquée (series et matches.series_id présents).");
+} else {
+  executeFile("db/migrations/0009_series.sql");
+  console.log("0009_series.sql : appliquée.");
+}
+
 // 0008 ajoute les jetons de connexion de l'application Android.
 const appTokens = executeJson(
   "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_device_tokens'",

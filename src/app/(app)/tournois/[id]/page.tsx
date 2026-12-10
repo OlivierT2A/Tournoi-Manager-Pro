@@ -15,6 +15,7 @@ import {
 } from "@/lib/queries";
 import { cancelRegistration, registerToTournament } from "@/app/actions/player";
 import { proposeScore, respondScore } from "@/app/actions/scores";
+import { selfCheckIn } from "@/app/actions/series";
 import { DefiPanel } from "@/components/defi-panel";
 import { BracketView } from "@/components/bracket-view";
 
@@ -31,6 +32,7 @@ const MESSAGES: Record<string, string> = {
   introuvable: "Match introuvable.",
   format: "Ce match ne se saisit pas depuis cette page.",
   invalide: "Scores invalides.",
+  forfait: "Ce match est un forfait : le score ne se saisit plus.",
 };
 
 export default async function TournamentPage({
@@ -38,7 +40,7 @@ export default async function TournamentPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ inscription?: string; defi?: string; score?: string }>;
+  searchParams: Promise<{ inscription?: string; defi?: string; score?: string; presence?: string }>;
 }) {
   const viewer = await requireViewer();
   const { id } = await params;
@@ -56,7 +58,8 @@ export default async function TournamentPage({
   ]);
   const myEntrySet = new Set(myEntries);
   const scoreMessage = query.score ? MESSAGES[query.score] : undefined;
-  const scoreFailing = query.score === "ferme" || query.score === "droits" || query.score === "invalide";
+  const scoreFailing =
+    query.score === "ferme" || query.score === "droits" || query.score === "invalide" || query.score === "forfait";
 
   const poolIndexes = [...new Set(entries.map((entry) => entry.pool_index).filter((value): value is number => value !== null))].sort(
     (a, b) => a - b,
@@ -74,6 +77,17 @@ export default async function TournamentPage({
       {query.inscription && MESSAGES[query.inscription] ? (
         <div className="mt-4">
           <Notice tone="info">{MESSAGES[query.inscription]}</Notice>
+        </div>
+      ) : null}
+
+      {query.presence === "ok" ? (
+        <div className="mt-4">
+          <Notice tone="info">Présence confirmée : l&apos;organisation voit que vous êtes là.</Notice>
+        </div>
+      ) : null}
+      {query.presence === "inscrit" ? (
+        <div className="mt-4">
+          <Notice tone="warn">Seuls les joueurs inscrits et confirmés peuvent confirmer leur présence.</Notice>
         </div>
       ) : null}
 
@@ -107,14 +121,24 @@ export default async function TournamentPage({
                 </div>
                 <div className="mt-1 text-[13px] text-muted">Engagé sous le nom de {registration.player_name}.</div>
               </div>
-              {tournament.status !== "finished" ? (
-                <form action={cancelRegistration}>
-                  <input type="hidden" name="tournamentId" value={tournament.id} />
-                  <button type="submit" className="btn-danger">
-                    Annuler mon inscription
-                  </button>
-                </form>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {tournament.status === "running" && registration.status === "confirmed" ? (
+                  <form action={selfCheckIn}>
+                    <input type="hidden" name="tournamentId" value={tournament.id} />
+                    <button type="submit" className="btn-ghost">
+                      Je suis présent
+                    </button>
+                  </form>
+                ) : null}
+                {tournament.status !== "finished" ? (
+                  <form action={cancelRegistration}>
+                    <input type="hidden" name="tournamentId" value={tournament.id} />
+                    <button type="submit" className="btn-danger">
+                      Annuler mon inscription
+                    </button>
+                  </form>
+                ) : null}
+              </div>
             </div>
           ) : (
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3">

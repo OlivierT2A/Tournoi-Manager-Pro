@@ -23,7 +23,17 @@ import {
 } from "@/domain/draw";
 import { bracketMatchRows, buildBracket, correctionBlocked } from "@/domain/bracket";
 import { advanceBracketWinner } from "@/lib/bracket";
-import { getTournament, listEntries, listMatches, listRegistrations, type RegistrationRecord } from "@/lib/queries";
+import { buildSeriesBoard, mixedSeries, nextTimedRound, seriesBoard, seriesLabel } from "@/domain/series";
+import { ensureSeriesRows, playedSeriesByRegistration, prepareTimedSeries, resetTimedSeries } from "@/lib/series-flow";
+import { ensureSeriesSchema } from "@/lib/schema";
+import {
+  getTournament,
+  listEntries,
+  listMatches,
+  listRegistrations,
+  listSeries,
+  type RegistrationRecord,
+} from "@/lib/queries";
 import { parseDateInput } from "@/lib/format";
 import { pushStatusOf, sendPushToUsers } from "@/lib/push";
 
@@ -473,6 +483,15 @@ export async function generateStructure(formData: FormData): Promise<void> {
   );
 
   await db.batch(statements);
+  // Chaque ronde devient une série : chrono commun, clôture, écran public.
+  await ensureSeriesRows(
+    db,
+    tournamentId,
+    directBracket
+      ? directBracket.map((draft) => ({ phase: "bracket" as const, round: draft.round }))
+      : drafts.map((draft) => ({ phase: draft.phase, round: draft.round })),
+    now,
+  );
   await log(viewer, "tournament.generate", "tournament", tournamentId, tournament.name, "Structure générée");
   revalidatePath(`/organisation/tournois/${tournamentId}`);
   redirect(`/organisation/tournois/${tournamentId}?structure=ok`);
@@ -528,7 +547,14 @@ export async function startBracket(formData: FormData): Promise<void> {
 
   const drafts = buildBracket(qualifiers);
   const db = getDb();
-  await db.batch(bracketStatements(db, tournamentId, drafts, matches.length, Date.now()));
+  const now = Date.now();
+  await db.batch(bracketStatements(db, tournamentId, drafts, matches.length, now));
+  await ensureSeriesRows(
+    db,
+    tournamentId,
+    drafts.map((draft) => ({ phase: "bracket" as const, round: draft.round })),
+    now,
+  );
   await log(
     viewer,
     "tournament.bracket",
@@ -547,6 +573,7 @@ export async function addTimedRound(formData: FormData): Promise<void> {
   const tournamentId = String(formData.get("tournamentId") ?? "");
   const tournament = await assertTournament(tournamentId, viewer);
   const settings = parseSettings(tournament.settings);
+  const back = `/organisation/tournois/${tournamentId}`;
 
   const matches = await listMatches(tournamentId);
   const timed = matches.filter((match) => match.phase === "timed");
@@ -554,51 +581,70 @@ export async function addTimedRound(formData: FormData): Promise<void> {
   // Une ronde ne se programme pas avant que la précédente soit jouée : sinon
   // deux rondes se disputent les mêmes joueurs et les mêmes terrains.
   if (timed.some((match) => match.round === currentRound && match.status !== "finished")) {
-    redirect(`/organisation/tournois/${tournamentId}?erreur=rondes`);
+    redirect(`${back}?erreur=rondes`);
   }
-  const nextRound = matches.reduce((max, match) => Math.max(max, match.round), 0) + 1;
-  const registrations = drawRegistrations(await listRegistrations(tournamentId));
-  const entries = formTimedRound(registrations, settings, nextRound - 1);
-  const drafts = timedMatchDrafts(entries, nextRound, matches.length);
-  if (drafts.length === 0) redirect(`/organisation/tournois/${tournamentId}?erreur=inscriptions`);
+
+  // Une série déjà préparée (matchs créés, chrono pas parti) est régénérée sur
+  // place : les arrivants entrent, les paires sont refaites.
+  const seriesRows = await listSeries(tournamentId);
+  const board = seriesBoard(buildSeriesBoard(seriesRows, matches));
+  const ready = board.current && !board.current.started && !board.current.done ? board.current : null;
+  const nextRound = ready?.round ?? nextTimedRound(timed.map((match) => match.round));
+
+  const registrations = await listRegistrations(tournamentId);
+  const confirmed = registrations.filter((registration) => registration.status === "confirmed");
+  const draw = drawRegistrations(registrations);
+  if (draw.length < 4) redirect(`${back}?erreur=inscriptions`);
+
+  // Série mixte : un joueur qui a manqué plus d'une série (ou qui n'a encore
+  // rien joué) demande la validation de l'organisation avant d'entrer.
+  const played = await playedSeriesByRegistration(tournamentId);
+  const mixed = mixedSeries(
+    confirmed.map((registration) => ({
+      name: registration.player_name,
+      played: played.get(registration.id) ?? 0,
+    })),
+  );
+  if (mixed.mixed && String(formData.get("mixedOk") ?? "") !== "1") {
+    redirect(`${back}?erreur=mixte`);
+  }
 
   const db = getDb();
-  const now = Date.now();
-  const statements = [];
-  for (const entry of entries) {
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO entries (id, tournament_id, name, pool_index, seed_rank, round_index, is_joker, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)`,
-        )
-        .bind(entry.id, tournamentId, entry.name, nextRound, entry.isJoker ? 1 : 0, viewer.id, now, now),
-    );
-    for (const [position, registrationId] of entry.registrationIds.entries()) {
-      statements.push(
-        db
-          .prepare("INSERT INTO entry_members (entry_id, registration_id, position) VALUES (?, ?, ?)")
-          .bind(entry.id, registrationId, position),
-      );
-    }
+  if (ready) await resetTimedSeries(db, tournamentId, ready.round);
+  const prepared = await prepareTimedSeries({
+    db,
+    tournamentId,
+    settings,
+    registrations: draw,
+    round: nextRound,
+    startSeq: matches.length,
+    viewerId: viewer.id,
+    now: Date.now(),
+  });
+  if (prepared.matches === 0) redirect(`${back}?erreur=inscriptions`);
+  if (mixed.mixed) {
+    await write("UPDATE series SET mixed_confirmed = 1, updated_at = ? WHERE tournament_id = ? AND phase = 'timed' AND round = ?", [
+      Date.now(),
+      tournamentId,
+      nextRound,
+    ]);
   }
-  for (const draft of drafts) {
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO matches (id, tournament_id, seq, phase, pool_index, round, label, entry_a, entry_b,
-                                status, created_at, updated_at)
-           VALUES (?, ?, ?, 'timed', NULL, ?, ?, ?, ?, 'scheduled', ?, ?)`,
-        )
-        .bind(id("mat"), tournamentId, draft.seq, draft.round, draft.label, draft.entryA, draft.entryB, now, now),
-    );
-  }
-  await db.batch(statements);
-  revalidatePath(`/organisation/tournois/${tournamentId}`);
-  redirect(`/organisation/tournois/${tournamentId}?ronde=${nextRound}`);
+
+  await log(
+    viewer,
+    "tournament.round",
+    "tournament",
+    tournamentId,
+    tournament.name,
+    `${seriesLabel("timed", nextRound)} préparée (${prepared.matches} matchs)`,
+  );
+  revalidatePath(back);
+  revalidatePath(`/ecran/${tournamentId}`);
+  redirect(`${back}?ronde=${nextRound}`);
 }
 
 export async function enterScore(formData: FormData): Promise<void> {
+  await ensureSeriesSchema();
   const viewer = await staff();
   const matchId = cleanText(formData.get("matchId"), 80);
   const tournamentId = cleanText(formData.get("tournamentId"), 80);
@@ -617,11 +663,14 @@ export async function enterScore(formData: FormData): Promise<void> {
     status: string;
     winner_entry_id: string | null;
     next_match_id: string | null;
+    forfeit_side: string | null;
   }>(
-    "SELECT entry_a, entry_b, status, winner_entry_id, next_match_id FROM matches WHERE id = ? AND tournament_id = ?",
+    "SELECT entry_a, entry_b, status, winner_entry_id, next_match_id, forfeit_side FROM matches WHERE id = ? AND tournament_id = ?",
     [matchId, tournamentId],
   );
   if (!match) redirect(`/organisation/tournois/${tournamentId}?erreur=introuvable`);
+  // Un forfait est un résultat : il ne se réécrit pas comme un score joué.
+  if (match.forfeit_side) redirect(`/organisation/tournois/${tournamentId}?erreur=forfait`);
 
   const winner = scoreA === scoreB ? null : scoreA > scoreB ? match.entry_a : match.entry_b;
 
@@ -649,19 +698,93 @@ export async function enterScore(formData: FormData): Promise<void> {
   redirect(`/organisation/tournois/${tournamentId}?score=ok`);
 }
 
+/**
+ * Lance un match sur un terrain. C'est l'instant où la présence compte : si le
+ * pointage existe et qu'une équipe n'a personne, le lancement est refusé pour
+ * que l'organisation déclare le forfait.
+ */
 export async function startMatch(formData: FormData): Promise<void> {
   const viewer = await staff();
   const matchId = cleanText(formData.get("matchId"), 80);
   const tournamentId = cleanText(formData.get("tournamentId"), 80);
-  await staffTournament(tournamentId, viewer);
-  const court = clampInt(formData.get("court"), 0, 24, 0);
+  const tournament = await staffTournament(tournamentId, viewer);
+  const settings = parseSettings(tournament.settings);
+  const back = `/organisation/tournois/${tournamentId}`;
+  const wantedCourt = clampInt(formData.get("court"), 0, 24, 0);
 
+  const match = await row<{
+    phase: string;
+    round: number;
+    entry_a: string | null;
+    entry_b: string | null;
+    status: string;
+  }>("SELECT phase, round, entry_a, entry_b, status FROM matches WHERE id = ? AND tournament_id = ?", [
+    matchId,
+    tournamentId,
+  ]);
+  if (!match) redirect(`${back}?erreur=introuvable`);
+  if (match.status === "finished") redirect(`${back}?erreur=fini`);
+
+  const [seriesRows, matches] = await Promise.all([listSeries(tournamentId), listMatches(tournamentId)]);
+  const board = seriesBoard(buildSeriesBoard(seriesRows, matches));
+  const slot = board.current;
+  if (!slot || !slot.started) redirect(`${back}?erreur=chrono`);
+  if (match.phase !== slot.phase || match.round !== slot.round) redirect(`${back}?erreur=serie`);
+
+  const attendance = await row<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM tournament_attendance WHERE tournament_id = ?",
+    [tournamentId],
+  );
+  if ((attendance?.total ?? 0) > 0) {
+    const present = await rows<{ entry_id: string; total: number; here: number }>(
+      `SELECT em.entry_id, COUNT(*) AS total,
+              SUM(CASE WHEN a.registration_id IS NULL THEN 0 ELSE 1 END) AS here
+         FROM entry_members em
+         LEFT JOIN tournament_attendance a
+           ON a.registration_id = em.registration_id AND a.tournament_id = ?
+        WHERE em.entry_id IN (?, ?)
+        GROUP BY em.entry_id`,
+      [tournamentId, match.entry_a ?? "", match.entry_b ?? ""],
+    );
+    const absent = present.find((line) => line.here === 0 && line.total > 0);
+    if (absent) {
+      const name = await row<{ name: string }>("SELECT name FROM entries WHERE id = ?", [absent.entry_id]);
+      redirect(`${back}?erreur=absent&equipe=${encodeURIComponent(name?.name ?? "")}`);
+    }
+  }
+
+  const taken = new Set(
+    matches
+      .filter(
+        (line) =>
+          line.status === "running" &&
+          line.phase === slot.phase &&
+          line.round === slot.round &&
+          typeof line.court === "number",
+      )
+      .map((line) => line.court as number),
+  );
+  let court: number | null =
+    wantedCourt >= 1 && wantedCourt <= settings.courtCount && !taken.has(wantedCourt) ? wantedCourt : null;
+  if (court === null) {
+    for (let candidate = 1; candidate <= settings.courtCount; candidate += 1) {
+      if (!taken.has(candidate)) {
+        court = candidate;
+        break;
+      }
+    }
+  }
+  if (court === null) redirect(`${back}?erreur=terrains&matchs=1&terrains=${settings.courtCount}`);
+
+  const now = Date.now();
   await write(
     "UPDATE matches SET status = 'running', court = ?, started_at = ?, updated_at = ? WHERE id = ? AND tournament_id = ?",
-    [court > 0 ? court : null, Date.now(), Date.now(), matchId, tournamentId],
+    [court, now, now, matchId, tournamentId],
   );
   revalidatePath("/organisation");
-  revalidatePath(`/organisation/tournois/${tournamentId}`);
+  revalidatePath(back);
+  revalidatePath(`/ecran/${tournamentId}`);
+  redirect(`${back}?serie=lance`);
 }
 
 /* -------------------------------------------------------------------------- */

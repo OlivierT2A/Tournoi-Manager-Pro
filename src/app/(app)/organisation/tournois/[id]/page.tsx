@@ -6,7 +6,10 @@ import { rows } from "@/lib/db";
 import { formatDate, formatTime } from "@/lib/format";
 import { DISCIPLINE_LABELS, FORMAT_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
 import { computeStandings, poolLabel } from "@/domain/draw";
-import { getTournament, listEntries, listMatches, listRegistrations } from "@/lib/queries";
+import { getTournament, listEntries, listMatches, listRegistrations, listSeries } from "@/lib/queries";
+import { buildSeriesBoard } from "@/domain/series";
+import { SeriesPanel } from "@/components/series-panel";
+import { ensureSeriesSchema } from "@/lib/schema";
 import {
   addRegistrationByAdmin,
   addTimedRound,
@@ -23,6 +26,13 @@ import { DefiPanel } from "@/components/defi-panel";
 import { BracketView } from "@/components/bracket-view";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { canManageTournament, isManager } from "@/domain/permissions";
+
+const SERIES_MESSAGES: Record<string, string> = {
+  ouverte: "Série démarrée : le chrono tourne pour tous les terrains.",
+  close: "Série close : les scores sont figés, la suivante peut démarrer à la fin du chrono.",
+  regeneree: "Série régénérée : les paires et les matchs sont refaits.",
+  lance: "Match lancé sur son terrain.",
+};
 
 const MESSAGES: Record<string, string> = {
   ok: "Structure générée : les matchs sont prêts.",
@@ -47,6 +57,14 @@ const ERRORS: Record<string, string> = {
   format: "Ce format n'a pas encore de génération automatique de matchs.",
   rondes: "Terminez les matchs de la ronde en cours avant de lancer la suivante.",
   aval: "Correction refusée : le tour suivant est déjà joué. Ce score ne peut plus changer le vainqueur.",
+  serie: "Aucune série à traiter pour le moment.",
+  demarre: "Le chrono de cette série est parti : elle ne peut plus être régénérée.",
+  attente: "La série précédente doit être close et son chrono terminé avant de démarrer celle-ci.",
+  scores: "Clôture refusée : il manque au moins un score dans cette série.",
+  chrono: "Démarrez d'abord la série : le chrono lance le temps de jeu commun.",
+  mixte: "Série mixte : des joueurs n'ont pas joué le même nombre de séries. Validez pour composer.",
+  forfait: "Ce match est déjà un forfait : son score ne se modifie plus.",
+  fini: "Ce match est déjà terminé.",
 };
 
 export default async function ManageTournamentPage({
@@ -63,11 +81,14 @@ export default async function ManageTournamentPage({
   if (!tournament) notFound();
 
   const settings = parseSettings(tournament.settings);
-  const [registrations, entries, matches, players] = await Promise.all([
+  await ensureSeriesSchema();
+  const [registrations, entries, matches, players, seriesRows, attendance] = await Promise.all([
     listRegistrations(id),
     listEntries(id),
     listMatches(id),
     rows<{ id: string; name: string }>("SELECT id, name FROM users WHERE deleted_at IS NULL ORDER BY name LIMIT 300"),
+    listSeries(id),
+    rows<{ registration_id: string }>("SELECT registration_id FROM tournament_attendance WHERE tournament_id = ?", [id]),
   ]);
 
   const registeredUserIds = new Set(registrations.map((registration) => registration.user_id));
@@ -91,8 +112,17 @@ export default async function ManageTournamentPage({
     canManageTournament({ role: viewer.role, clubId: viewer.clubId }, tournament.club_id);
 
   // Les succès arrivent en `?structure=ok`, les refus en `?erreur=code`.
-  const message = query.erreur ? undefined : Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
-  const error = query.erreur ? ERRORS[query.erreur] ?? "L'action a été refusée." : undefined;
+  const message = query.erreur
+    ? undefined
+    : (query.serie ? SERIES_MESSAGES[query.serie] : undefined) ??
+      Object.entries(MESSAGES).find(([key]) => query[key])?.[1];
+  const error = query.erreur
+    ? query.erreur === "terrains"
+      ? `Pas assez de terrains : ${query.matchs ?? "?"} match(s) pour ${query.terrains ?? "?"} terrain(s). Ajoutez des terrains ou démarrez les matchs un par un.`
+      : query.erreur === "absent"
+        ? `Équipe non pointée : ${query.equipe ?? "une équipe"}. Pointez-la ou déclarez le forfait.`
+        : ERRORS[query.erreur] ?? "L'action a été refusée."
+    : undefined;
 
   return (
     <div>
@@ -109,6 +139,9 @@ export default async function ManageTournamentPage({
             ) : null}
             <Link href={`/tournois/${tournament.id}`} className="btn-ghost">
               Vue joueur
+            </Link>
+            <Link href={`/ecran/${tournament.id}`} target="_blank" rel="noreferrer" className="btn-ghost">
+              Écran public
             </Link>
           </div>
         }
@@ -163,6 +196,38 @@ export default async function ManageTournamentPage({
           </form>
         ))}
       </div>
+
+      {tournament.format !== "championship" ? (
+        <>
+          <SectionTitle>Série en cours</SectionTitle>
+          <SeriesPanel
+            tournamentId={tournament.id}
+            timed={settings.format === "timed"}
+            courtCount={settings.courtCount}
+            matchDuration={settings.matchDurationMinutes}
+            slots={buildSeriesBoard(seriesRows, matches)}
+            matches={matches}
+            players={confirmed.map((registration) => ({ id: registration.id, player_name: registration.player_name }))}
+            presentIds={attendance.map((line) => line.registration_id)}
+          />
+          {query.erreur === "mixte" ? (
+            <Card className="mt-3.5 p-5">
+              <p className="text-[13.5px] font-semibold">Série mixte : validation de l&apos;organisation</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">
+                Des joueurs ont manqué plus d&apos;une série, ou n&apos;ont encore rien joué. Ils ne joueront que les
+                séries restantes. Validez pour composer la série avec les présents.
+              </p>
+              <form action={addTimedRound} className="mt-3">
+                <input type="hidden" name="tournamentId" value={tournament.id} />
+                <input type="hidden" name="mixedOk" value="1" />
+                <button type="submit" className="btn-primary">
+                  GO série mixte
+                </button>
+              </form>
+            </Card>
+          ) : null}
+        </>
+      ) : null}
 
       <SectionTitle>Inscriptions</SectionTitle>
       <Card>

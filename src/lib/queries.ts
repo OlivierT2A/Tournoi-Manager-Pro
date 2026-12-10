@@ -1,4 +1,5 @@
 import { rows, row } from "./db";
+import { ensureSeriesSchema } from "./schema";
 import type { TournamentFormat, TournamentStatus } from "@/domain/types";
 
 export type TournamentRecord = {
@@ -151,7 +152,31 @@ export type MatchRecord = {
   pending_side: "A" | "B" | null;
   pending_by: string | null;
   discipline: string | null;
+  series_id: string | null;
+  forfeit_side: "A" | "B" | null;
 };
+
+export type SeriesRecord = {
+  id: string;
+  tournament_id: string;
+  phase: "pool" | "timed" | "bracket";
+  round: number;
+  starts_at: number | null;
+  ends_at: number | null;
+  closed_at: number | null;
+  mixed_confirmed: number;
+  created_at: number;
+};
+
+/** Séries d'un tournoi : une ligne par ronde, avec son chrono. */
+export async function listSeries(tournamentId: string): Promise<SeriesRecord[]> {
+  await ensureSeriesSchema();
+  return rows<SeriesRecord>(
+    `SELECT id, tournament_id, phase, round, starts_at, ends_at, closed_at, mixed_confirmed, created_at
+       FROM series WHERE tournament_id = ? ORDER BY round, phase`,
+    [tournamentId],
+  );
+}
 
 export async function listMatches(tournamentId: string): Promise<MatchRecord[]> {
   return rows<MatchRecord>(
