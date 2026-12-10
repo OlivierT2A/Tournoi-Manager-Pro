@@ -25,6 +25,7 @@ import { bracketMatchRows, buildBracket, correctionBlocked } from "@/domain/brac
 import { advanceBracketWinner } from "@/lib/bracket";
 import { buildSeriesBoard, mixedSeries, nextTimedRound, seriesBoard, seriesLabel } from "@/domain/series";
 import { ensureSeriesRows, playedSeriesByRegistration, prepareTimedSeries, resetTimedSeries } from "@/lib/series-flow";
+import { announceMatchStart, announceSeries } from "@/lib/match-notify";
 import { ensureSeriesSchema } from "@/lib/schema";
 import {
   getTournament,
@@ -492,6 +493,19 @@ export async function generateStructure(formData: FormData): Promise<void> {
       : drafts.map((draft) => ({ phase: draft.phase, round: draft.round })),
     now,
   );
+  // Premier match : le joueur est prévenu tout de suite, même si sa série
+  // n'est que la troisième de la journée.
+  if (directBracket || drafts.length > 0) {
+    await announceSeries({
+      tournament,
+      phase: directBracket ? "bracket" : settings.format === "timed" ? "timed" : "pool",
+      round: directBracket ? 1 : Math.min(...drafts.map((draft) => draft.round)),
+      courtCount: settings.format === "timed" ? settings.courtCount : 0,
+      timing: settings.format === "timed" ? "au départ du chrono" : "au lancement du match",
+      headline: "Votre premier match",
+      minutes: settings.matchDurationMinutes,
+    });
+  }
   await log(viewer, "tournament.generate", "tournament", tournamentId, tournament.name, "Structure générée");
   revalidatePath(`/organisation/tournois/${tournamentId}`);
   redirect(`/organisation/tournois/${tournamentId}?structure=ok`);
@@ -555,6 +569,15 @@ export async function startBracket(formData: FormData): Promise<void> {
     drafts.map((draft) => ({ phase: "bracket" as const, round: draft.round })),
     now,
   );
+  await announceSeries({
+    tournament,
+    phase: "bracket",
+    round: 1,
+    courtCount: 0,
+    timing: "au lancement du match",
+    headline: "Votre match de tableau",
+    minutes: settings.matchDurationMinutes,
+  });
   await log(
     viewer,
     "tournament.bracket",
@@ -629,6 +652,18 @@ export async function addTimedRound(formData: FormData): Promise<void> {
       nextRound,
     ]);
   }
+
+  // La série est prête : chaque joueur connaît déjà son terrain et son
+  // adversaire, un match à l'avance.
+  await announceSeries({
+    tournament,
+    phase: "timed",
+    round: nextRound,
+    courtCount: settings.courtCount,
+    timing: "au départ du chrono",
+    headline: "Votre match",
+    minutes: settings.matchDurationMinutes,
+  });
 
   await log(
     viewer,
@@ -781,6 +816,12 @@ export async function startMatch(formData: FormData): Promise<void> {
     "UPDATE matches SET status = 'running', court = ?, started_at = ?, updated_at = ? WHERE id = ? AND tournament_id = ?",
     [court, now, now, matchId, tournamentId],
   );
+  await announceMatchStart({
+    tournament,
+    matchId,
+    court,
+    minutes: settings.matchDurationMinutes,
+  });
   revalidatePath("/organisation");
   revalidatePath(back);
   revalidatePath(`/ecran/${tournamentId}`);

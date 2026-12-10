@@ -123,6 +123,9 @@ async function page(path, cookie = COOKIE) {
 let html = (await page(`/organisation/tournois/${TID}`)).html;
 check("fiche orga accessible", html.includes("Test séries E2E"));
 
+const matchNotices = () =>
+  all("SELECT title, body FROM notifications WHERE tournament_id = ? AND kind = 'match'", TID);
+
 /* --------------------------- 1. génération ------------------------------- */
 
 const generate = actionFor(html, "Lancer la première ronde");
@@ -134,6 +137,18 @@ check("structure générée", out.status === 303 && matches.length === 2, `${mat
 check("quatre équipes formées", all("SELECT id FROM entries WHERE tournament_id = ?", TID).length === 4);
 check("série créée", series.length === 1 && series[0].round === 1);
 check("matchs rattachés à la série", matches.every((match) => match.series_id === series[0].id));
+
+// Chaque joueur doit connaître son premier match tout de suite, pas au départ.
+let notices = matchNotices();
+check(
+  "premier match annoncé à chaque joueur",
+  notices.length === 8 && notices.every((line) => line.title.startsWith("Votre premier match")),
+  `${notices.length} notification(s)`,
+);
+check(
+  "annonce du premier match : adversaire et moment",
+  notices.every((line) => line.body.includes("au départ du chrono") && line.body.includes("contre")),
+);
 
 /* -------------------------- 2. chrono unique ----------------------------- */
 
@@ -148,6 +163,14 @@ check(
   "matchs en cours sur 2 terrains",
   matches.filter((match) => match.status === "running").length === 2 &&
     new Set(matches.map((match) => match.court)).size === 2,
+);
+
+// Au départ du chrono, chacun reçoit son terrain et l'heure réelle.
+notices = matchNotices().filter((line) => line.title.startsWith("Votre match · terrain"));
+check(
+  "terrain et heure annoncés au départ",
+  notices.length === 8 && notices.every((line) => line.body.includes("départ ")),
+  `${notices.length} notification(s)`,
 );
 
 /* --------------------------- 3. écran public ----------------------------- */
@@ -189,10 +212,19 @@ check("écran public garde les scores", liveAfter.html.includes("terminée") && 
 html = (await page(`/organisation/tournois/${TID}`)).html;
 const nextRound = actionFor(html, "Lancer la ronde suivante");
 check("bouton ronde suivante présent", Boolean(nextRound));
+const noticesBefore = matchNotices().length;
 out = await post(nextRound, { tournamentId: TID });
 series = all("SELECT * FROM series WHERE tournament_id = ? ORDER BY round", TID);
 check("série 2 préparée", series.length === 2 && series[1].round === 2, out.location);
 check("série 2 sans chrono", series[1].starts_at === null);
+
+// Série préparée : les joueurs savent déjà leur terrain, un match à l'avance.
+const prepared = matchNotices().slice(noticesBefore);
+check(
+  "série suivante annoncée à l'avance",
+  prepared.length === 8 && prepared.every((line) => line.title.includes("terrain")),
+  `${prepared.length} notification(s)`,
+);
 
 html = (await page(`/organisation/tournois/${TID}`)).html;
 out = await post(actionFor(html, "Démarrer la série"), { tournamentId: TID });

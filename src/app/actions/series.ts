@@ -28,6 +28,8 @@ import {
   type SeriesRow,
 } from "@/domain/series";
 import { prepareTimedSeries, resetTimedSeries } from "@/lib/series-flow";
+import { announceSeries } from "@/lib/match-notify";
+import { formatTime } from "@/lib/format";
 import { ensureSeriesSchema } from "@/lib/schema";
 import { cleanText } from "@/lib/security";
 import { getDb } from "@/lib/db";
@@ -153,15 +155,27 @@ export async function openSeries(formData: FormData): Promise<void> {
       .bind(now, now + durationMs, now, slot.id),
   ]);
 
-  const entryIds = slot.matches.flatMap((match) => [match.entry_a ?? "", match.entry_b ?? ""]);
-  await push(
-    tournament,
-    await membersOfEntries(entryIds),
-    `${seriesLabel(slot.phase, slot.round)} — départ`,
-    timed
-      ? `Votre série est lancée : ${settings.matchDurationMinutes} min, score à saisir avant la fin.`
-      : `La série démarre : ${settings.matchDurationMinutes} min. Regardez le terrain affiché pour votre match.`,
-  );
+  if (timed) {
+    // Chaque joueur reçoit son terrain et l'heure de départ réelle : il sait où
+    // et quand il joue, sans avoir à demander.
+    await announceSeries({
+      tournament,
+      phase: slot.phase,
+      round: slot.round,
+      courtCount: settings.courtCount,
+      timing: `départ ${formatTime(now)}`,
+      headline: "Votre match",
+      minutes: settings.matchDurationMinutes,
+    });
+  } else {
+    const entryIds = slot.matches.flatMap((match) => [match.entry_a ?? "", match.entry_b ?? ""]);
+    await push(
+      tournament,
+      await membersOfEntries(entryIds),
+      `${seriesLabel(slot.phase, slot.round)} — départ`,
+      `La série démarre : ${settings.matchDurationMinutes} min. Regardez le terrain affiché pour votre match.`,
+    );
+  }
 
   await log(viewer, "series.open", tournament, `${seriesLabel(slot.phase, slot.round)} lancée`);
   refresh(tournamentId);

@@ -154,6 +154,26 @@ il faut donc **Firebase Cloud Messaging**. Le code est déjà là :
 | Envoi FCM (HTTP v1) | `src/lib/push.ts` |
 | Table des jetons | `push_tokens` (migration `0006_push.sql`) |
 
+### Panne corrigée : l'application se fermait après la connexion
+
+`PushNotifications.register()` lève une exception Java
+(`Default FirebaseApp is not initialized`) quand l'APK n'a pas été compilé avec
+`google-services.json`. Android ferme alors l'application — et cette exception ne peut
+pas être rattrapée en JavaScript. Comme l'enregistrement du push se faisait dans
+l'écran connecté, le plantage n'apparaissait qu'**après la connexion**, sur tous les
+téléphones.
+
+Correctif dans `src/components/push-native.tsx` : `register()` n'est appelé que si
+
+1. le serveur a un compte de service (`GET /api/push` → `push: true`),
+2. l'APK installé est **au moins la version 1.2.0**, c'est-à-dire compilé avec
+   `google-services.json` (`FCM_MIN_VERSION`),
+3. la permission de notification est accordée.
+
+Conséquence : un APK 1.1.x n'appelle plus jamais Firebase et ne peut plus se fermer.
+Le jour où le club ajoute `google-services.json`, il compile la **1.2.0** (ou change
+`FCM_MIN_VERSION` en même temps que la version de l'APK).
+
 ### Ce qu'il reste à faire (une seule fois, par le club)
 
 1. **Créer le projet Firebase** (console Firebase) et y ajouter une application Android
@@ -167,6 +187,23 @@ il faut donc **Firebase Cloud Messaging**. Le code est déjà là :
 
 Tant que ces étapes ne sont pas faites, l'application fonctionne normalement et la cloche
 in-app reste la source de vérité ; `notifications.push_status` vaut alors `skipped`.
+
+## Notification du match suivant
+
+Chaque joueur reçoit son match dans la cloche de l'application **et** par push :
+terrain, moment et adversaire (`src/lib/match-notify.ts`).
+
+| Moment | Message |
+| --- | --- |
+| Tirage publié | « Votre premier match · Poule A · M1 · au lancement du match · contre … » |
+| Série préparée (ronde continue) | « Votre match · terrain 2 · Ronde 3 · M2 · au départ du chrono · contre … » |
+| Chrono de la série parti | « Votre match · terrain 2 · … · départ 18:40 · contre … » |
+| Match lancé (poules, tableau) | « Votre match démarre · terrain 1 · … · maintenant · contre … » |
+
+Le terrain est celui écrit en base ; avant le départ de la série, il est prédit avec la
+même règle que le départ (un terrain par match, dans l'ordre des matchs). Un envoi ne
+bloque jamais l'action de l'organisation : sans configuration Firebase, l'application
+écrit la notification et `push_status` vaut `skipped`.
 
 ## Vérifié / non vérifié
 
