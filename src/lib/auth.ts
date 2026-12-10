@@ -237,6 +237,7 @@ export type Viewer = {
   email: string;
   name: string;
   alias: string | null;
+  gender: string | null;
   role: Role;
   clubId: string | null;
   clubName: string | null;
@@ -251,6 +252,7 @@ type ViewerRow = {
   email: string;
   name: string;
   alias: string | null;
+  gender: string | null;
   role: Role;
   club_id: string | null;
   club_name: string | null;
@@ -267,7 +269,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
   const hash = await sha256Hex(token);
   const found = await getDb()
     .prepare(
-      `SELECT u.id, u.email, u.name, u.alias, u.role, u.club_id, c.name AS club_name,
+      `SELECT u.id, u.email, u.name, u.alias, u.gender, u.role, u.club_id, c.name AS club_name,
               u.level, u.licence, u.weight_estimate, u.must_change_password
          FROM sessions s
          JOIN users u ON u.id = s.user_id
@@ -282,6 +284,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     email: (await decryptField(found.email)) ?? "",
     name: found.name,
     alias: found.alias,
+    gender: found.gender,
     role: found.role,
     clubId: found.club_id,
     clubName: found.club_name,
@@ -291,6 +294,24 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     mustChangePassword: found.must_change_password === 1,
   };
 });
+
+/**
+ * Un compte venu de Google, Apple ou Freebuff n'a pas de profil sportif :
+ * on le lui demande à la première connexion, avant qu'il puisse s'inscrire ou
+ * jouer, sinon les tirages ne peuvent pas équilibrer les paires.
+ */
+export async function needsProfileSetup(viewer: Viewer): Promise<boolean> {
+  const complete =
+    Boolean(viewer.alias) &&
+    (viewer.gender === "female" || viewer.gender === "male") &&
+    (Boolean(viewer.level) || viewer.weightEstimate !== null);
+  if (complete) return false;
+  const external = await getDb()
+    .prepare("SELECT 1 AS ok FROM auth_identities WHERE user_id = ? AND provider <> 'password' LIMIT 1")
+    .bind(viewer.id)
+    .first<{ ok: number }>();
+  return Boolean(external);
+}
 
 export async function requireViewer(): Promise<Viewer> {
   const viewer = await getViewer();
