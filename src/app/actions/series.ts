@@ -19,6 +19,7 @@ import { sendPushToUsers } from "@/lib/push";
 import { getTournament, listMatches, listRegistrations, listSeries } from "@/lib/queries";
 import {
   buildSeriesBoard,
+  busyCourtNumbers,
   canClose,
   canRegenerate,
   canStart,
@@ -154,20 +155,33 @@ export async function openSeries(formData: FormData): Promise<void> {
   if (timed) {
     // Ronde continue : le chrono est commun à la série. Les matchs qui ont un
     // terrain partent tout de suite ; les autres attendent un terrain libre.
+    // Un terrain déjà pris par la série précédente, ou par un match de cette
+    // série parti plus tôt, n'est jamais redonné.
+    const allMatches = await listMatches(tournamentId);
+    const busy = busyCourtNumbers(allMatches);
     const ordered = [...slot.matches].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-    let nextCourt = 1;
     for (const match of ordered) {
       // Un match déjà joué ou déjà sur un terrain ne bouge pas : le départ de
       // la série ne remet jamais un score en jeu.
-      if (match.status !== "scheduled" || nextCourt > settings.courtCount) continue;
+      if (match.status !== "scheduled") continue;
+      let court: number | null = null;
+      for (let candidate = 1; candidate <= settings.courtCount; candidate += 1) {
+        if (!busy.has(candidate)) {
+          court = candidate;
+          break;
+        }
+      }
+      // Plus de terrain libre : le match reste en attente et part depuis la
+      // fiche dès qu'un autre match est saisi.
+      if (court === null) break;
+      busy.add(court);
       statements.push(
         db
           .prepare(
             "UPDATE matches SET status = 'running', court = ?, started_at = ?, updated_at = ? WHERE id = ?",
           )
-          .bind(nextCourt, now, now, match.id),
+          .bind(court, now, now, match.id),
       );
-      nextCourt += 1;
     }
   }
 

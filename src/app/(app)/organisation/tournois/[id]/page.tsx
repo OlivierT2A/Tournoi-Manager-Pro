@@ -65,6 +65,7 @@ const ERRORS: Record<string, string> = {
   mixte: "Série mixte : des joueurs n'ont pas joué le même nombre de séries. Validez pour composer.",
   forfait: "Ce match est déjà un forfait : son score ne se modifie plus.",
   fini: "Ce match est déjà terminé.",
+  joueurs: "Un joueur de ce match est encore sur un terrain. Attendez la fin de son match.",
 };
 
 type PageMatch = Awaited<ReturnType<typeof manageTournamentData>>["matches"][number];
@@ -256,7 +257,7 @@ export default async function ManageTournamentPage({
     .filter((match) => match.status !== "finished" && `${match.phase}:${match.round}` !== currentKey)
     .sort(byOrder);
   const finishedMatches = [...finished].sort(byOrder);
-  const showCurrentList = currentMatches.length > 0 && !Boolean(currentSeries?.started);
+  const showCurrentList = currentMatches.length > 0;
   const emptyMatches = matches.length === 0;
 
   // Les succès arrivent en `?structure=ok`, les refus en `?erreur=code`.
@@ -431,6 +432,9 @@ export default async function ManageTournamentPage({
             matches={matches}
             players={confirmed.map((registration) => ({ id: registration.id, player_name: registration.player_name }))}
             presentIds={attendance.map((line) => line.registration_id)}
+            members={Object.fromEntries(
+              entries.map((entry) => [entry.id, (entry.member_ids ?? "").split(",").filter(Boolean)]),
+            )}
           />
           {query.erreur === "mixte" ? (
             <Card className="mt-3.5 p-5">
@@ -551,7 +555,9 @@ export default async function ManageTournamentPage({
                     <div>
                       {showCurrentList ? (
                         <>
-                          <GroupHeader>Matchs en cours</GroupHeader>
+                          <GroupHeader>
+                            {currentSeries?.started ? "Matchs en cours" : "Matchs de la série prête"}
+                          </GroupHeader>
                           {currentMatches.map((match) => (
                             <MatchRow
                               key={match.id}

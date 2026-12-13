@@ -12,11 +12,15 @@ import {
 } from "@/app/actions/series";
 import { addTimedRound, startMatch } from "@/app/actions/organisation";
 import {
+  busyCourtNumbers,
+  busyPlayerIds,
   canClose,
   canRegenerate,
   canStart,
   canStop,
   freeCourtNumbers,
+  matchEndsAt,
+  playersFree,
   seriesBoard,
   seriesLabel,
   type SeriesSlot,
@@ -36,6 +40,7 @@ type PanelMatch = {
   score_b: number | null;
   status: "scheduled" | "running" | "finished";
   court: number | null;
+  started_at: number | null;
   forfeit_side: "A" | "B" | null;
 };
 
@@ -53,6 +58,7 @@ export function SeriesPanel({
   matches,
   players,
   presentIds,
+  members,
 }: {
   tournamentId: string;
   timed: boolean;
@@ -62,6 +68,8 @@ export function SeriesPanel({
   matches: PanelMatch[];
   players: Array<{ id: string; player_name: string }>;
   presentIds: string[];
+  /** Équipe → joueurs inscrits : sert à ne pas doubler un joueur sur deux terrains. */
+  members: Record<string, string[]>;
 }) {
   const board = seriesBoard(slots);
   const current = board.current;
@@ -90,9 +98,35 @@ export function SeriesPanel({
   const currentMatches = matches
     .filter((match) => match.phase === current.phase && match.round === current.round)
     .sort((a, b) => (a.court ?? 99) - (b.court ?? 99) || a.seq - b.seq);
+  // Terrains et joueurs pris par un match en cours, toutes séries confondues.
+  const memberMap = new Map(Object.entries(members));
+  const busyCourts = busyCourtNumbers(matches);
+  const busyPlayers = busyPlayerIds(matches, memberMap);
   // Terrain proposé d'office pour les matchs encore à lancer : premier terrain
   // libre de la série, un numéro différent par match.
-  const courts = freeCourtNumbers(currentMatches, courtCount);
+  const courts = freeCourtNumbers(currentMatches, courtCount, busyCourts);
+  // Série suivante : ses matchs peuvent prendre les terrains libres pendant que
+  // celle-ci termine, à condition qu'aucun de leurs joueurs ne joue déjà.
+  const freeCourtCount = Array.from({ length: courtCount }, (_, index) => index + 1).filter(
+    (court) => !busyCourts.has(court),
+  ).length;
+  // Priorité aux matchs de la série en cours qui attendent un terrain : la
+  // série suivante ne prend un terrain que si les siens sont tous partis.
+  const currentWaiting = currentMatches.filter((match) => match.status === "scheduled").length;
+  const earlyMatches =
+    timed && board.next && !board.next.done && current.started && currentWaiting === 0
+      ? matches
+          .filter(
+            (match) =>
+              match.phase === board.next!.phase &&
+              match.round === board.next!.round &&
+              match.status === "scheduled" &&
+              playersFree(match, memberMap, busyPlayers),
+          )
+          .sort((a, b) => a.seq - b.seq)
+          .slice(0, freeCourtCount)
+      : [];
+  const earlyCourts = freeCourtNumbers(earlyMatches, courtCount, busyCourts);
   const canOpen = !current.started && !canClose(current) && canStart(current, board.previous);
   const blockedByTimer =
     !current.started && !canClose(current) && board.previous !== null && !canStart(current, board.previous);
@@ -186,7 +220,14 @@ export function SeriesPanel({
               <div key={match.id} className="rounded-xl border border-line-soft bg-canvas/60 p-3.5">
                 <div className="flex items-center justify-between text-[12.5px] font-semibold text-muted">
                   <span>{match.court ? `Terrain ${match.court}` : "Sans terrain"}</span>
-                  <span>{match.status === "finished" ? "Terminé" : match.status === "running" ? "En cours" : "À lancer"}</span>
+                  {match.status === "running" ? (
+                    <LiveClock
+                      endsAt={matchEndsAt(match.started_at, matchDuration)}
+                      className="text-[13px] text-accent-dark"
+                    />
+                  ) : (
+                    <span>{match.status === "finished" ? "Terminé" : "À lancer"}</span>
+                  )}
                 </div>
                 <div className="mt-2 text-[14px] font-semibold leading-snug">
                   {match.entry_a_name ?? "À déterminer"}
@@ -240,14 +281,78 @@ export function SeriesPanel({
         </div>
       ) : null}
 
+      {timed && board.next && !board.next.done && current.started ? (
+        <div className="border-t border-line-soft px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[13px] font-semibold">
+              {seriesLabel(board.next.phase, board.next.round)} sur les terrains libres
+            </p>
+            <p className="text-[12.5px] text-muted">
+              {freeCourtCount} terrain(s) libre(s) · {board.next.running} match(s) déjà parti(s)
+            </p>
+          </div>
+          {earlyMatches.length === 0 ? (
+            <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
+              {currentWaiting > 0
+                ? "Lancez d'abord les matchs de cette série qui attendent un terrain."
+                : freeCourtCount === 0
+                  ? "Tous les terrains sont occupés."
+                  : "Les joueurs de cette série sont encore sur un terrain. Un de ses matchs part ici dès que l'un des leurs est saisi."}
+            </p>
+          ) : (
+            <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {earlyMatches.map((match) => (
+                <div key={match.id} className="rounded-xl border border-dashed border-line bg-canvas/60 p-3">
+                  <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">{match.label}</div>
+                  <div className="mt-1 text-[13.5px] font-semibold leading-snug">
+                    {match.entry_a_name ?? "À déterminer"}
+                    <br />
+                    {match.entry_b_name ?? "À déterminer"}
+                  </div>
+                  <form action={startMatch} className="mt-2 flex items-center gap-1.5">
+                    <input type="hidden" name="matchId" value={match.id} />
+                    <input type="hidden" name="tournamentId" value={tournamentId} />
+                    <input
+                      className="input h-8 w-14 text-center"
+                      name="court"
+                      type="number"
+                      min={1}
+                      max={courtCount}
+                      defaultValue={earlyCourts.get(match.id) ?? ""}
+                      aria-label="Terrain"
+                    />
+                    <button type="submit" className="btn-quiet">
+                      Lancer
+                    </button>
+                  </form>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
+
       {board.next ? (
-        <div className="border-t border-line-soft px-5 py-3.5 text-[13px] text-muted">
-          Ensuite : {seriesLabel(board.next.phase, board.next.round)} · {board.next.total} match(s) préparé(s)
-          {board.next.started ? "" : " · équipes régénérables avant le départ"}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-5 py-3.5 text-[13px] text-muted">
+          <span>
+            Ensuite : {seriesLabel(board.next.phase, board.next.round)} · {board.next.total} match(s) préparé(s)
+            {board.next.started ? "" : " · elle démarre quand cette série est close, ou match par match sur un terrain libre"}
+          </span>
+          {timed && !board.next.started && !board.next.done ? (
+            <form action={addTimedRound}>
+              <input type="hidden" name="tournamentId" value={tournamentId} />
+              <button type="submit" className="btn-quiet">
+                Refaire les paires de la suivante
+              </button>
+            </form>
+          ) : null}
         </div>
       ) : timed && current.started ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-5 py-3.5 text-[13px] text-muted">
-          <span>Ensuite : aucune série préparée.</span>
+          <span>
+            Ensuite : aucune série préparée. Vous pouvez la préparer maintenant : elle attendra la clôture de
+            celle-ci pour démarrer.
+          </span>
           <form action={addTimedRound}>
             <input type="hidden" name="tournamentId" value={tournamentId} />
             <button type="submit" className="btn-quiet">

@@ -23,7 +23,17 @@ import {
 } from "@/domain/draw";
 import { bracketMatchRows, buildBracket, correctionBlocked } from "@/domain/bracket";
 import { advanceBracketWinner } from "@/lib/bracket";
-import { buildSeriesBoard, mixedSeries, nextTimedRound, seriesBoard, seriesLabel } from "@/domain/series";
+import {
+  buildSeriesBoard,
+  busyCourtNumbers,
+  busyPlayerIds,
+  mixedSeries,
+  nextTimedRound,
+  playersFree,
+  seriesBoard,
+  seriesLabel,
+  seriesPhase,
+} from "@/domain/series";
 import { ensureSeriesRows, playedSeriesByRegistration, prepareTimedSeries, resetTimedSeries } from "@/lib/series-flow";
 import { announceMatchStart, announceSeries } from "@/lib/match-notify";
 import { ensureSeriesSchema } from "@/lib/schema";
@@ -600,11 +610,7 @@ export async function addTimedRound(formData: FormData): Promise<void> {
 
   const matches = await listMatches(tournamentId);
   const seriesRows = await listSeries(tournamentId);
-  const closedKeys = new Set(
-    seriesRows.filter((line) => line.closed_at !== null).map((line) => `${line.phase}:${line.round}`),
-  );
   const timed = matches.filter((match) => match.phase === "timed");
-  const currentRound = timed.reduce((max, match) => Math.max(max, match.round), 0);
   const board = seriesBoard(buildSeriesBoard(seriesRows, matches));
   const current = board.current;
   // Série ouverte dont tous les matchs sont joués : il reste à la clôturer. Une
@@ -612,25 +618,23 @@ export async function addTimedRound(formData: FormData): Promise<void> {
   if (current && !current.done && current.total > 0 && current.missing === 0) {
     redirect(`${back}?erreur=rondes`);
   }
-  // Une ronde ne se programme pas avant que la précédente soit jouée : sinon
-  // deux rondes se disputent les mêmes joueurs et les mêmes terrains. Une série
-  // arrêtée avant son terme est close : ses matchs sans score ne bloquent rien.
-  if (
-    timed.some(
-      (match) =>
-        match.round === currentRound &&
-        match.status !== "finished" &&
-        !closedKeys.has(`timed:${match.round}`),
-    )
-  ) {
+  // Des scores saisis sans que le chrono soit parti : la série est en cours de
+  // saisie, on ne programme pas une ronde par-dessus. Une série arrêtée avant
+  // son terme est close : ses matchs sans score ne bloquent rien.
+  if (current && !current.done && !current.started && current.finished > 0) {
     redirect(`${back}?erreur=rondes`);
   }
 
-  // Une série déjà préparée (matchs créés, aucun joué, chrono pas parti) est
-  // régénérée sur place : les arrivants entrent, les paires sont refaites. Un
-  // match déjà joué ne disparaît jamais, son score est gardé.
+  // La série suivante se prépare pendant que la série en cours se joue : elle
+  // ne démarre pas avant sa clôture, mais les paires sont prêtes et les joueurs
+  // reçoivent leur terrain d'avance. Une série déjà préparée (chrono pas parti,
+  // aucun match joué) est régénérée sur place : les arrivants entrent, les
+  // paires sont refaites. Un match déjà joué ne disparaît jamais.
   const ready =
-    current && !current.started && !current.done && current.finished === 0 ? current : null;
+    [current, board.next].find(
+      (slot) =>
+        slot !== null && !slot.started && !slot.done && slot.finished === 0 && slot.running === 0,
+    ) ?? null;
   const nextRound = ready?.round ?? nextTimedRound(timed.map((match) => match.round));
 
   const registrations = await listRegistrations(tournamentId);
@@ -659,7 +663,9 @@ export async function addTimedRound(formData: FormData): Promise<void> {
     settings,
     registrations: draw,
     round: nextRound,
-    startSeq: matches.length,
+    // `seq` est unique par tournoi : on repart après le dernier numéro utilisé,
+    // sinon une régénération entre en conflit avec les autres rondes.
+    startSeq: matches.reduce((max, match) => Math.max(max, match.seq), 0) + 1,
     viewerId: viewer.id,
     now: Date.now(),
   });
@@ -780,10 +786,21 @@ export async function startMatch(formData: FormData): Promise<void> {
   if (match.status === "finished") redirect(`${back}?erreur=fini`);
 
   const [seriesRows, matches] = await Promise.all([listSeries(tournamentId), listMatches(tournamentId)]);
-  const board = seriesBoard(buildSeriesBoard(seriesRows, matches));
-  const slot = board.current;
-  if (!slot || !slot.started) redirect(`${back}?erreur=chrono`);
-  if (match.phase !== slot.phase || match.round !== slot.round) redirect(`${back}?erreur=serie`);
+  const slots = buildSeriesBoard(seriesRows, matches);
+  const board = seriesBoard(slots);
+  const current = board.current;
+  const slot = slots.find((line) => line.phase === seriesPhase(match.phase) && line.round === match.round) ?? null;
+  if (!slot || slot.done) redirect(`${back}?erreur=serie`);
+
+  // Deux façons de lancer un match. Sa série est en cours : cas normal, le
+  // chrono de la série est parti. Ou la série suivante prend un terrain libre
+  // pendant que la précédente termine ses derniers matchs : dans ce cas aucun
+  // joueur du match ne doit être encore sur un terrain.
+  const early = !slot.started;
+  if (!early && slot !== current) redirect(`${back}?erreur=serie`);
+  if (early && (!current || !current.started || board.next === null || slot !== board.next)) {
+    redirect(`${back}?erreur=chrono`);
+  }
 
   const attendance = await row<{ total: number }>(
     "SELECT COUNT(*) AS total FROM tournament_attendance WHERE tournament_id = ?",
@@ -807,22 +824,16 @@ export async function startMatch(formData: FormData): Promise<void> {
     }
   }
 
-  const taken = new Set(
-    matches
-      .filter(
-        (line) =>
-          line.status === "running" &&
-          line.phase === slot.phase &&
-          line.round === slot.round &&
-          typeof line.court === "number",
-      )
-      .map((line) => line.court as number),
-  );
+  // Un terrain porte un seul match : on regarde tout le tournoi, pas seulement
+  // la série en cours, sinon deux séries prendraient le même terrain.
+  const busyCourts = busyCourtNumbers(matches);
   let court: number | null =
-    wantedCourt >= 1 && wantedCourt <= settings.courtCount && !taken.has(wantedCourt) ? wantedCourt : null;
+    wantedCourt >= 1 && wantedCourt <= settings.courtCount && !busyCourts.has(wantedCourt)
+      ? wantedCourt
+      : null;
   if (court === null) {
     for (let candidate = 1; candidate <= settings.courtCount; candidate += 1) {
-      if (!taken.has(candidate)) {
+      if (!busyCourts.has(candidate)) {
         court = candidate;
         break;
       }
@@ -830,11 +841,33 @@ export async function startMatch(formData: FormData): Promise<void> {
   }
   if (court === null) redirect(`${back}?erreur=terrains&matchs=1&terrains=${settings.courtCount}`);
 
+  if (early) {
+    const entries = await listEntries(tournamentId);
+    const members = new Map(
+      entries.map((entry) => [entry.id, (entry.member_ids ?? "").split(",").filter(Boolean)]),
+    );
+    if (!playersFree(match, members, busyPlayerIds(matches, members))) {
+      redirect(`${back}?erreur=joueurs`);
+    }
+  }
+
   const now = Date.now();
   await write(
     "UPDATE matches SET status = 'running', court = ?, started_at = ?, updated_at = ? WHERE id = ? AND tournament_id = ?",
     [court, now, now, matchId, tournamentId],
   );
+  // Le créneau de la série suit le dernier match parti : un match lancé en
+  // retard repousse la fin du chrono, sinon l'écran afficherait 00:00 pendant
+  // que des joueurs jouent encore.
+  if (slot === current && slot.id !== null) {
+    const endsAt = now + settings.matchDurationMinutes * 60_000;
+    await write("UPDATE series SET ends_at = ?, updated_at = ? WHERE id = ? AND (ends_at IS NULL OR ends_at < ?)", [
+      endsAt,
+      now,
+      slot.id,
+      endsAt,
+    ]);
+  }
   await announceMatchStart({
     tournament,
     matchId,

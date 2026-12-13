@@ -216,8 +216,9 @@ export function clockLabel(remainingMs: number): string {
 export function freeCourtNumbers(
   matches: Array<{ id: string; status: string; court: number | null }>,
   courtCount: number,
+  alreadyBusy: Set<number> = new Set(),
 ): Map<string, number> {
-  const busy = new Set<number>();
+  const busy = new Set(alreadyBusy);
   for (const match of matches) {
     if (match.status === "running" && typeof match.court === "number" && match.court >= 1) {
       busy.add(match.court);
@@ -238,6 +239,65 @@ export function freeCourtNumbers(
     busy.add(free);
   }
   return suggestions;
+}
+
+/**
+ * Terrains occupés par un match en cours, toutes séries confondues : une série
+ * peut se terminer sur un terrain pendant que la suivante a déjà pris les
+ * autres.
+ */
+export function busyCourtNumbers(
+  matches: Array<{ status: string; court: number | null }>,
+): Set<number> {
+  const busy = new Set<number>();
+  for (const match of matches) {
+    if (match.status === "running" && typeof match.court === "number" && match.court >= 1) {
+      busy.add(match.court);
+    }
+  }
+  return busy;
+}
+
+/** Fin du temps de jeu d'un match, compté depuis son départ réel. */
+export function matchEndsAt(startedAt: number | null, durationMinutes: number): number | null {
+  if (startedAt === null) return null;
+  return startedAt + Math.max(1, durationMinutes) * 60_000;
+}
+
+/** Joueurs encore sur un terrain, d'après les membres de chaque équipe. */
+export function busyPlayerIds(
+  matches: Array<{ status: string; entry_a?: string | null; entry_b?: string | null }>,
+  members: Map<string, string[]>,
+): Set<string> {
+  const busy = new Set<string>();
+  for (const match of matches) {
+    if (match.status !== "running") continue;
+    for (const entryId of [match.entry_a, match.entry_b]) {
+      if (!entryId) continue;
+      for (const registrationId of members.get(entryId) ?? []) busy.add(registrationId);
+    }
+  }
+  return busy;
+}
+
+/**
+ * Un match peut partir sur un terrain libre quand aucun de ses joueurs n'est
+ * déjà en train de jouer. C'est la règle qui autorise la série suivante à
+ * démarrer pendant les derniers matchs de la précédente.
+ */
+export function playersFree(
+  match: { entry_a?: string | null; entry_b?: string | null },
+  members: Map<string, string[]>,
+  busy: Set<string>,
+): boolean {
+  const entries = [match.entry_a, match.entry_b].filter((value): value is string => Boolean(value));
+  if (entries.length === 0) return false;
+  for (const entryId of entries) {
+    const people = members.get(entryId) ?? [];
+    if (people.length === 0) return false;
+    if (people.some((registrationId) => busy.has(registrationId))) return false;
+  }
+  return true;
 }
 
 /** Matchs rangés par terrain, dans l'ordre des numéros. */

@@ -104,12 +104,17 @@ export type EntryRecord = {
   round_index: number | null;
   is_joker: number;
   members: string | null;
+  /** Identifiants d'inscription des membres, séparés par une virgule. */
+  member_ids: string | null;
 };
 
 const SQL_ENTRIES = `SELECT e.id, e.tournament_id, e.name, e.pool_index, e.seed_rank, e.round_index, e.is_joker,
             (SELECT GROUP_CONCAT(r.player_name, ' / ')
                FROM entry_members em JOIN registrations r ON r.id = em.registration_id
-              WHERE em.entry_id = e.id) AS members
+              WHERE em.entry_id = e.id) AS members,
+            (SELECT GROUP_CONCAT(em.registration_id, ',')
+               FROM entry_members em
+              WHERE em.entry_id = e.id) AS member_ids
        FROM entries e
       WHERE e.tournament_id = ?
       ORDER BY (e.round_index IS NULL), e.round_index, (e.pool_index IS NULL), e.pool_index, e.name`;
@@ -145,6 +150,7 @@ export type MatchRecord = {
   score_b: number | null;
   status: "scheduled" | "running" | "finished";
   court: number | null;
+  started_at: number | null;
   scheduled_at: number | null;
   pending_score_a: number | null;
   pending_score_b: number | null;
