@@ -309,9 +309,14 @@ export async function regenerateSeries(formData: FormData): Promise<void> {
   if (tournament.format !== "timed") redirect(back(tournamentId, "erreur=format"));
 
   const settings = parseSettings(tournament.settings);
-  const slots = await loadBoard(tournamentId);
+  const [slots, allMatches] = await Promise.all([loadBoard(tournamentId), listMatches(tournamentId)]);
   const slot = seriesBoard(slots).current;
   if (!slot || !canRegenerate(slot)) redirect(back(tournamentId, "erreur=demarre"));
+
+  // Les matchs de la ronde repartent au bout de la file : `seq` est unique par
+  // tournoi, donc repartir de 0 entrait en conflit avec les autres rondes et
+  // faisait planter la régénération.
+  const startSeq = allMatches.reduce((max, match) => Math.max(max, match.seq), 0) + 1;
 
   const db = getDb();
   await resetTimedSeries(db, tournamentId, slot.round);
@@ -333,7 +338,7 @@ export async function regenerateSeries(formData: FormData): Promise<void> {
     settings,
     registrations: drawRegistrations,
     round: slot.round,
-    startSeq: 0,
+    startSeq,
     viewerId: viewer.id,
     now: Date.now(),
   });

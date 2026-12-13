@@ -126,7 +126,21 @@ export async function prepareTimedSeries({
  * régénération est refusée dès qu'un match est parti.
  */
 export async function resetTimedSeries(db: Db, tournamentId: string, round: number): Promise<void> {
-  await db.batch([
+  // Les paires à retirer sont celles des matchs de la ronde. La ronde 1 est
+  // créée par la génération de structure avec `round_index` vide : passer par
+  // les matchs évite de laisser des paires orphelines derrière soi.
+  const used = await db
+    .prepare(
+      `SELECT entry_a AS entry_id FROM matches WHERE tournament_id = ? AND phase = 'timed' AND round = ?
+       UNION
+       SELECT entry_b AS entry_id FROM matches WHERE tournament_id = ? AND phase = 'timed' AND round = ?`,
+    )
+    .bind(tournamentId, round, tournamentId, round)
+    .all<{ entry_id: string | null }>();
+  const entryIds = [...new Set((used.results ?? []).map((line) => line.entry_id).filter((value): value is string => Boolean(value)))];
+  const inEntries = entryIds.length > 0 ? `(${entryIds.map(() => "?").join(",")})` : null;
+
+  const statements = [
     db
       .prepare(
         `DELETE FROM match_forfeits
@@ -136,15 +150,17 @@ export async function resetTimedSeries(db: Db, tournamentId: string, round: numb
     db
       .prepare("DELETE FROM matches WHERE tournament_id = ? AND phase = 'timed' AND round = ?")
       .bind(tournamentId, round),
-    db
-      .prepare(
-        `DELETE FROM entry_members
-          WHERE entry_id IN (SELECT id FROM entries WHERE tournament_id = ? AND round_index = ?)`,
-      )
-      .bind(tournamentId, round),
-    db.prepare("DELETE FROM entries WHERE tournament_id = ? AND round_index = ?").bind(tournamentId, round),
+  ];
+  if (inEntries) {
+    statements.push(
+      db.prepare(`DELETE FROM entry_members WHERE entry_id IN ${inEntries}`).bind(...entryIds),
+      db.prepare(`DELETE FROM entries WHERE id IN ${inEntries}`).bind(...entryIds),
+    );
+  }
+  statements.push(
     db.prepare("DELETE FROM series WHERE tournament_id = ? AND phase = 'timed' AND round = ?").bind(tournamentId, round),
-  ]);
+  );
+  await db.batch(statements);
 }
 
 /** Nombre de séries continues terminées par chaque joueur confirmé. */

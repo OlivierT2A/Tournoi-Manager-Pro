@@ -2,12 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, CardBody, EmptyState, Field, Notice, PageHeader, SectionTitle } from "@/components/ui";
 import { requireStaff } from "@/lib/auth";
-import { rows } from "@/lib/db";
 import { formatDate, formatTime } from "@/lib/format";
 import { DISCIPLINE_LABELS, FORMAT_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
 import { computeStandings, poolLabel } from "@/domain/draw";
 import { manageTournamentData } from "@/lib/queries";
-import { buildSeriesBoard } from "@/domain/series";
+import { buildSeriesBoard, seriesBoard } from "@/domain/series";
 import { SeriesPanel } from "@/components/series-panel";
 import {
   addRegistrationByAdmin,
@@ -60,13 +59,132 @@ const ERRORS: Record<string, string> = {
   aval: "Correction refusée : le tour suivant est déjà joué. Ce score ne peut plus changer le vainqueur.",
   serie: "Aucune série à traiter pour le moment.",
   demarre: "Le chrono de cette série est parti : elle ne peut plus être régénérée.",
-  attente: "La série précédente doit être close et son chrono terminé avant de démarrer celle-ci.",
+  attente: "La série précédente doit être close avant de démarrer celle-ci.",
   scores: "Clôture refusée : il manque au moins un score dans cette série.",
   chrono: "Démarrez d'abord la série : le chrono lance le temps de jeu commun.",
   mixte: "Série mixte : des joueurs n'ont pas joué le même nombre de séries. Validez pour composer.",
   forfait: "Ce match est déjà un forfait : son score ne se modifie plus.",
   fini: "Ce match est déjà terminé.",
 };
+
+type PageMatch = Awaited<ReturnType<typeof manageTournamentData>>["matches"][number];
+
+/** Une ligne de match : équipes, état, score à saisir et actions. */
+function MatchRow({
+  match,
+  courtCount,
+  stopped,
+}: {
+  match: PageMatch;
+  courtCount: number;
+  stopped: boolean;
+}) {
+  return (
+    <div className="list-row flex-wrap">
+      <div className="w-20 shrink-0 text-xs text-muted">{match.label}</div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[14px] font-medium">
+          {match.entry_a_name ?? "À déterminer"} — {match.entry_b_name ?? "À déterminer"}
+        </div>
+        <div className="mt-0.5 text-xs text-muted">
+          {match.status === "finished"
+            ? "Terminé"
+            : match.pending_score_a !== null && match.pending_score_b !== null
+              ? "Score en attente de confirmation"
+              : match.status === "running"
+                ? "En cours"
+                : stopped
+                  ? "Série arrêtée · score à saisir"
+                  : "À jouer"}
+          {match.court ? ` · terrain ${match.court}` : ""}
+          {match.scheduled_at ? ` · ${formatTime(match.scheduled_at)}` : ""}
+        </div>
+        {match.pending_score_a !== null && match.pending_score_b !== null ? (
+          <div className="mt-0.5 text-xs text-[#7a4409]">
+            Proposition des joueurs : {match.pending_score_a} – {match.pending_score_b} · en attente de
+            l&apos;adversaire, ou saisie arbitre pour trancher.
+          </div>
+        ) : null}
+      </div>
+      {match.status === "finished" ? (
+        <div className="flex items-center gap-2">
+          <div className="text-[15px] font-semibold tabular-nums">
+            {match.score_a} – {match.score_b}
+          </div>
+          <details className="relative">
+            <summary className="btn-quiet cursor-pointer">Corriger</summary>
+            <form action={enterScore} className="mt-2 flex items-center gap-1.5">
+              <input type="hidden" name="matchId" value={match.id} />
+              <input type="hidden" name="tournamentId" value={match.tournament_id} />
+              <input
+                className="input w-14 text-center"
+                name="scoreA"
+                type="number"
+                min={0}
+                max={99}
+                defaultValue={match.score_a ?? 0}
+                aria-label="Nouveau score A"
+              />
+              <span className="text-xs text-muted">–</span>
+              <input
+                className="input w-14 text-center"
+                name="scoreB"
+                type="number"
+                min={0}
+                max={99}
+                defaultValue={match.score_b ?? 0}
+                aria-label="Nouveau score B"
+              />
+              <button type="submit" className="btn-quiet">
+                Enregistrer
+              </button>
+            </form>
+          </details>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {stopped ? null : (
+            <form action={startMatch} className="flex items-center gap-1.5">
+              <input type="hidden" name="matchId" value={match.id} />
+              <input type="hidden" name="tournamentId" value={match.tournament_id} />
+              <input
+                className="input w-14 text-center"
+                name="court"
+                type="number"
+                min={1}
+                max={courtCount}
+                placeholder="auto"
+                aria-label="Terrain"
+              />
+              <button type="submit" className="btn-quiet">
+                Lancer
+              </button>
+            </form>
+          )}
+          <form action={enterScore} className="flex items-center gap-1.5">
+            <input type="hidden" name="matchId" value={match.id} />
+            <input type="hidden" name="tournamentId" value={match.tournament_id} />
+            <input className="input w-14 text-center" name="scoreA" type="number" min={0} max={99} aria-label="Score A" />
+            <span className="text-xs text-muted">–</span>
+            <input className="input w-14 text-center" name="scoreB" type="number" min={0} max={99} aria-label="Score B" />
+            <button type="submit" className="btn-quiet">
+              OK
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Titre de groupe dans la liste des matchs. */
+function GroupHeader({ children }: { children: string }) {
+  return (
+    <div className="border-b border-line-soft bg-canvas/70 px-5 py-2 text-[12px] font-semibold uppercase tracking-wide text-muted">
+      {children}
+    </div>
+  );
+}
 
 export default async function ManageTournamentPage({
   params,
@@ -120,6 +238,27 @@ export default async function ManageTournamentPage({
     isManager(viewer.role) &&
     canManageTournament({ role: viewer.role, clubId: viewer.clubId }, tournament.club_id);
 
+  // Série en cours : ses matchs d'abord, puis les matchs à venir, puis les
+  // matchs terminés. L'organisation travaille sur mobile : rien ne doit la
+  // forcer à traverser les inscriptions pour saisir un score.
+  const slots = buildSeriesBoard(seriesRows, matches);
+  const board = seriesBoard(slots);
+  const currentSeries = board.current;
+  const currentKey = currentSeries ? `${currentSeries.phase}:${currentSeries.round}` : null;
+  const byOrder = (a: PageMatch, b: PageMatch) => a.round - b.round || a.seq - b.seq;
+  const currentMatches =
+    currentKey === null
+      ? []
+      : matches
+          .filter((match) => `${match.phase}:${match.round}` === currentKey && match.status !== "finished")
+          .sort(byOrder);
+  const upcomingMatches = matches
+    .filter((match) => match.status !== "finished" && `${match.phase}:${match.round}` !== currentKey)
+    .sort(byOrder);
+  const finishedMatches = [...finished].sort(byOrder);
+  const showCurrentList = currentMatches.length > 0 && !Boolean(currentSeries?.started);
+  const emptyMatches = matches.length === 0;
+
   // Les succès arrivent en `?structure=ok`, les refus en `?erreur=code`.
   const message = query.erreur
     ? undefined
@@ -132,6 +271,80 @@ export default async function ManageTournamentPage({
         ? `Équipe non pointée : ${query.equipe ?? "une équipe"}. Pointez-la ou déclarez le forfait.`
         : ERRORS[query.erreur] ?? "L'action a été refusée."
     : undefined;
+
+  const registrationsCard = (
+    <Card>
+      <div className="border-b border-line-soft px-5 py-3.5">
+        <form action={addRegistrationByAdmin} className="flex flex-wrap items-end gap-2">
+          <input type="hidden" name="tournamentId" value={tournament.id} />
+          <select className="select max-w-[280px]" name="userId" defaultValue="" required>
+            <option value="">Inscrire un joueur…</option>
+            {available.map((player) => (
+              <option key={player.id} value={player.id}>
+                {player.name}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="btn-ghost">
+            Inscrire
+          </button>
+        </form>
+      </div>
+      {registrations.length === 0 ? (
+        <EmptyState title="Aucune inscription" hint="Les joueurs peuvent s'inscrire depuis leur espace." />
+      ) : (
+        <div>
+          {registrations.map((registration) => (
+            <div key={registration.id} className="list-row">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[14.5px] font-semibold">{registration.player_name}</div>
+                <div className="mt-0.5 text-[13px] text-muted">
+                  {registration.club_name ?? "Sans club"}
+                  {registration.level ? ` · ${registration.level}` : ""}
+                  {registration.seed_rank ? ` · tête de série ${registration.seed_rank}` : ""}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge
+                  tone={
+                    registration.status === "confirmed"
+                      ? "ok"
+                      : registration.status === "pending"
+                        ? "accent"
+                        : "warn"
+                  }
+                >
+                  {registration.status === "confirmed"
+                    ? "Confirmé"
+                    : registration.status === "pending"
+                      ? "En attente"
+                      : "Liste d'attente"}
+                </Badge>
+                {registration.status !== "confirmed" ? (
+                  <form action={decideRegistration}>
+                    <input type="hidden" name="tournamentId" value={tournament.id} />
+                    <input type="hidden" name="registrationId" value={registration.id} />
+                    <input type="hidden" name="decision" value="confirmed" />
+                    <button type="submit" className="btn-quiet">
+                      Confirmer
+                    </button>
+                  </form>
+                ) : null}
+                <form action={decideRegistration}>
+                  <input type="hidden" name="tournamentId" value={tournament.id} />
+                  <input type="hidden" name="registrationId" value={registration.id} />
+                  <input type="hidden" name="decision" value="cancelled" />
+                  <button type="submit" className="btn-quiet text-danger">
+                    Retirer
+                  </button>
+                </form>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
 
   return (
     <div>
@@ -214,7 +427,7 @@ export default async function ManageTournamentPage({
             timed={settings.format === "timed"}
             courtCount={settings.courtCount}
             matchDuration={settings.matchDurationMinutes}
-            slots={buildSeriesBoard(seriesRows, matches)}
+            slots={slots}
             matches={matches}
             players={confirmed.map((registration) => ({ id: registration.id, player_name: registration.player_name }))}
             presentIds={attendance.map((line) => line.registration_id)}
@@ -235,83 +448,171 @@ export default async function ManageTournamentPage({
               </form>
             </Card>
           ) : null}
-        </>
-      ) : null}
 
-      <SectionTitle>Inscriptions</SectionTitle>
-      <Card>
-        <div className="border-b border-line-soft px-5 py-3.5">
-          <form action={addRegistrationByAdmin} className="flex flex-wrap items-end gap-2">
-            <input type="hidden" name="tournamentId" value={tournament.id} />
-            <select className="select max-w-[280px]" name="userId" defaultValue="" required>
-              <option value="">Inscrire un joueur…</option>
-              {available.map((player) => (
-                <option key={player.id} value={player.id}>
-                  {player.name}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className="btn-ghost">
-              Inscrire
-            </button>
-          </form>
-        </div>
-        {registrations.length === 0 ? (
-          <EmptyState title="Aucune inscription" hint="Les joueurs peuvent s'inscrire depuis leur espace." />
-        ) : (
-          <div>
-            {registrations.map((registration) => (
-              <div key={registration.id} className="list-row">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[14.5px] font-semibold">{registration.player_name}</div>
-                  <div className="mt-0.5 text-[13px] text-muted">
-                    {registration.club_name ?? "Sans club"}
-                    {registration.level ? ` · ${registration.level}` : ""}
-                    {registration.seed_rank ? ` · tête de série ${registration.seed_rank}` : ""}
-                  </div>
+          <SectionTitle>Structure et matchs</SectionTitle>
+          {tournament.structure_generated === 0 ? (
+            <Card>
+              <CardBody>
+                <p className="text-sm text-muted">
+                  {confirmed.length < 2
+                    ? "Confirmez au moins deux inscriptions pour générer les matchs."
+                    : settings.format === "timed"
+                      ? "La première ronde compose les paires et programme les matchs."
+                      : `Les ${confirmed.length} joueurs confirmés seront répartis en ${settings.poolCount} poule(s), puis les matchs seront créés.`}
+                </p>
+                <form action={generateStructure} className="mt-4">
+                  <input type="hidden" name="tournamentId" value={tournament.id} />
+                  <button type="submit" className="btn-primary" disabled={confirmed.length < 2}>
+                    {settings.format === "timed" ? "Lancer la première ronde" : "Générer les poules et les matchs"}
+                  </button>
+                </form>
+              </CardBody>
+            </Card>
+          ) : (
+            <>
+              {poolIndexes.length > 0 ? (
+                <div className="grid gap-3.5 md:grid-cols-2">
+                  {poolIndexes.map((poolIndex) => {
+                    const poolEntries = entries.filter((entry) => entry.pool_index === poolIndex);
+                    const poolMatches = matches.filter((match) => match.pool_index === poolIndex);
+                    const standings = computeStandings(
+                      poolEntries,
+                      poolMatches.map((match) => ({
+                        entryA: match.entry_a,
+                        entryB: match.entry_b,
+                        scoreA: match.score_a,
+                        scoreB: match.score_b,
+                        status: match.status,
+                      })),
+                      { win: settings.pointsWin, draw: settings.pointsDraw, loss: settings.pointsLoss },
+                    );
+                    return (
+                      <Card key={poolIndex}>
+                        <div className="border-b border-line-soft px-5 py-3.5 text-[13.5px] font-semibold">
+                          {poolLabel(poolIndex)}
+                        </div>
+                        <div className="divide-y divide-line-soft">
+                          {standings.map((line) => (
+                            <div key={line.entryId} className="flex items-center gap-3 px-5 py-2.5 text-[13.5px]">
+                              <span className="w-4 text-muted">{line.rank}</span>
+                              <span className="min-w-0 flex-1 truncate">{line.name}</span>
+                              <span className="w-6 text-right tabular-nums">{line.won}</span>
+                              <span className="w-6 text-right tabular-nums text-muted">{line.lost}</span>
+                              <span className="w-8 text-right tabular-nums text-muted">{line.diff > 0 ? `+${line.diff}` : line.diff}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </Card>
+                    );
+                  })}
                 </div>
-                <div className="flex items-center gap-2">
-                  <Badge
-                    tone={
-                      registration.status === "confirmed"
-                        ? "ok"
-                        : registration.status === "pending"
-                          ? "accent"
-                          : "warn"
-                    }
-                  >
-                    {registration.status === "confirmed"
-                      ? "Confirmé"
-                      : registration.status === "pending"
-                        ? "En attente"
-                        : "Liste d'attente"}
-                  </Badge>
-                  {registration.status !== "confirmed" ? (
-                    <form action={decideRegistration}>
+              ) : null}
+
+              {jokerEntries.length > 0 ? (
+                <div className="mt-3.5">
+                  <Notice tone="info">
+                    Joueur joker : {jokerEntries.map((entry) => entry.name).join(", ")}. Le nombre de joueurs est impair :
+                    le joker complète la paire la plus légère. Le classement reste celui de la paire, le joker n&apos;a pas
+                    de ligne à lui.
+                  </Notice>
+                </div>
+              ) : null}
+
+              {settings.format === "classic" && settings.hasPools && bracketMatches.length === 0 ? (
+                <div className="mt-3.5">
+                  <Card className="p-5">
+                    <p className="text-[13.5px] text-muted">
+                      {poolsDone
+                        ? `${poolPhaseMatches.length} matchs de poule terminés. Les ${settings.qualifiersPerPool} premiers de chaque poule passent dans l'arbre.`
+                        : "Terminez tous les matchs de poule pour envoyer les qualifiés dans l'arbre à branches."}
+                    </p>
+                    <form action={startBracket} className="mt-3">
                       <input type="hidden" name="tournamentId" value={tournament.id} />
-                      <input type="hidden" name="registrationId" value={registration.id} />
-                      <input type="hidden" name="decision" value="confirmed" />
-                      <button type="submit" className="btn-quiet">
-                        Confirmer
+                      <button type="submit" className="btn-primary" disabled={!poolsDone}>
+                        Lancer le tableau final
                       </button>
                     </form>
-                  ) : null}
-                  <form action={decideRegistration}>
+                  </Card>
+                </div>
+              ) : null}
+
+              {bracketMatches.length > 0 ? (
+                <div className="mt-3.5">
+                  <SectionTitle>Tableau final</SectionTitle>
+                  <BracketView matches={matches} />
+                </div>
+              ) : null}
+
+              <div className="mt-3.5">
+                <Card>
+                  {emptyMatches ? (
+                    <EmptyState title="Aucun match" />
+                  ) : (
+                    <div>
+                      {showCurrentList ? (
+                        <>
+                          <GroupHeader>Matchs en cours</GroupHeader>
+                          {currentMatches.map((match) => (
+                            <MatchRow
+                              key={match.id}
+                              match={match}
+                              courtCount={settings.courtCount}
+                              stopped={stoppedSeries.has(`${match.phase}:${match.round}`)}
+                            />
+                          ))}
+                        </>
+                      ) : null}
+                      <GroupHeader>Matchs à venir</GroupHeader>
+                      {upcomingMatches.length === 0 ? (
+                        <EmptyState title="Aucun match à venir" />
+                      ) : (
+                        upcomingMatches.map((match) => (
+                          <MatchRow
+                            key={match.id}
+                            match={match}
+                            courtCount={settings.courtCount}
+                            stopped={stoppedSeries.has(`${match.phase}:${match.round}`)}
+                          />
+                        ))
+                      )}
+                      <GroupHeader>Matchs terminés</GroupHeader>
+                      {finishedMatches.length === 0 ? (
+                        <EmptyState title="Aucun match terminé" />
+                      ) : (
+                        finishedMatches.map((match) => (
+                          <MatchRow
+                            key={match.id}
+                            match={match}
+                            courtCount={settings.courtCount}
+                            stopped={stoppedSeries.has(`${match.phase}:${match.round}`)}
+                          />
+                        ))
+                      )}
+                    </div>
+                  )}
+                </Card>
+              </div>
+
+              {settings.format === "timed" ? (
+                <div className="mt-3.5 flex items-center justify-between gap-3">
+                  <p className="text-[13px] text-muted">
+                    {timedRounds.length} ronde{timedRounds.length > 1 ? "s" : ""} lancée{timedRounds.length > 1 ? "s" : ""}.
+                  </p>
+                  <form action={addTimedRound}>
                     <input type="hidden" name="tournamentId" value={tournament.id} />
-                    <input type="hidden" name="registrationId" value={registration.id} />
-                    <input type="hidden" name="decision" value="cancelled" />
-                    <button type="submit" className="btn-quiet text-danger">
-                      Retirer
+                    <button type="submit" className="btn-ghost">
+                      Lancer la ronde suivante
                     </button>
                   </form>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
+              ) : null}
+            </>
+          )}
 
-      {tournament.format === "championship" ? (
+          <SectionTitle>Inscriptions</SectionTitle>
+          {registrationsCard}
+        </>
+      ) : (
         <>
           <SectionTitle>Défis</SectionTitle>
           <DefiPanel
@@ -323,226 +624,9 @@ export default async function ManageTournamentPage({
             returnTo={`/organisation/tournois/${tournament.id}`}
             feedback={query.defi}
           />
+          <SectionTitle>Inscriptions</SectionTitle>
+          {registrationsCard}
         </>
-      ) : (
-      <>
-      <SectionTitle>Structure et matchs</SectionTitle>
-      {tournament.structure_generated === 0 ? (
-        <Card>
-          <CardBody>
-            <p className="text-sm text-muted">
-              {confirmed.length < 2
-                ? "Confirmez au moins deux inscriptions pour générer les matchs."
-                : settings.format === "timed"
-                  ? "La première ronde compose les paires et programme les matchs."
-                  : `Les ${confirmed.length} joueurs confirmés seront répartis en ${settings.poolCount} poule(s), puis les matchs seront créés.`}
-            </p>
-            <form action={generateStructure} className="mt-4">
-              <input type="hidden" name="tournamentId" value={tournament.id} />
-              <button type="submit" className="btn-primary" disabled={confirmed.length < 2}>
-                {settings.format === "timed" ? "Lancer la première ronde" : "Générer les poules et les matchs"}
-              </button>
-            </form>
-          </CardBody>
-        </Card>
-      ) : (
-        <>
-          {poolIndexes.length > 0 ? (
-            <div className="grid gap-3.5 md:grid-cols-2">
-              {poolIndexes.map((poolIndex) => {
-                const poolEntries = entries.filter((entry) => entry.pool_index === poolIndex);
-                const poolMatches = matches.filter((match) => match.pool_index === poolIndex);
-                const standings = computeStandings(
-                  poolEntries,
-                  poolMatches.map((match) => ({
-                    entryA: match.entry_a,
-                    entryB: match.entry_b,
-                    scoreA: match.score_a,
-                    scoreB: match.score_b,
-                    status: match.status,
-                  })),
-                  { win: settings.pointsWin, draw: settings.pointsDraw, loss: settings.pointsLoss },
-                );
-                return (
-                  <Card key={poolIndex}>
-                    <div className="border-b border-line-soft px-5 py-3.5 text-[13.5px] font-semibold">
-                      {poolLabel(poolIndex)}
-                    </div>
-                    <div className="divide-y divide-line-soft">
-                      {standings.map((line) => (
-                        <div key={line.entryId} className="flex items-center gap-3 px-5 py-2.5 text-[13.5px]">
-                          <span className="w-4 text-muted">{line.rank}</span>
-                          <span className="min-w-0 flex-1 truncate">{line.name}</span>
-                          <span className="w-6 text-right tabular-nums">{line.won}</span>
-                          <span className="w-6 text-right tabular-nums text-muted">{line.lost}</span>
-                          <span className="w-8 text-right tabular-nums text-muted">{line.diff > 0 ? `+${line.diff}` : line.diff}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          ) : null}
-
-          {jokerEntries.length > 0 ? (
-            <div className="mt-3.5">
-              <Notice tone="info">
-                Joueur joker : {jokerEntries.map((entry) => entry.name).join(", ")}. Le nombre de joueurs est impair :
-                le joker complète la paire la plus légère. Le classement reste celui de la paire, le joker n&apos;a pas
-                de ligne à lui.
-              </Notice>
-            </div>
-          ) : null}
-
-          {settings.format === "classic" && settings.hasPools && bracketMatches.length === 0 ? (
-            <div className="mt-3.5">
-              <Card className="p-5">
-                <p className="text-[13.5px] text-muted">
-                  {poolsDone
-                    ? `${poolPhaseMatches.length} matchs de poule terminés. Les ${settings.qualifiersPerPool} premiers de chaque poule passent dans l'arbre.`
-                    : "Terminez tous les matchs de poule pour envoyer les qualifiés dans l'arbre à branches."}
-                </p>
-                <form action={startBracket} className="mt-3">
-                  <input type="hidden" name="tournamentId" value={tournament.id} />
-                  <button type="submit" className="btn-primary" disabled={!poolsDone}>
-                    Lancer le tableau final
-                  </button>
-                </form>
-              </Card>
-            </div>
-          ) : null}
-
-          {bracketMatches.length > 0 ? (
-            <div className="mt-3.5">
-              <SectionTitle>Tableau final</SectionTitle>
-              <BracketView matches={matches} />
-            </div>
-          ) : null}
-
-          <div className="mt-3.5">
-            <Card>
-              {matches.length === 0 ? (
-                <EmptyState title="Aucun match" />
-              ) : (
-                <div>
-                  {matches.map((match) => (
-                    <div key={match.id} className="list-row flex-wrap">
-                      <div className="w-20 shrink-0 text-xs text-muted">{match.label}</div>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[14px] font-medium">
-                          {match.entry_a_name ?? "À déterminer"} — {match.entry_b_name ?? "À déterminer"}
-                        </div>
-                        <div className="mt-0.5 text-xs text-muted">
-                          {match.status === "finished"
-                            ? "Terminé"
-                            : match.pending_score_a !== null && match.pending_score_b !== null
-                              ? "Score en attente de confirmation"
-                              : match.status === "running"
-                                ? "En cours"
-                                : stoppedSeries.has(`${match.phase}:${match.round}`)
-                                  ? "Série arrêtée · score à saisir"
-                                  : "À jouer"}
-                          {match.court ? ` · terrain ${match.court}` : ""}
-                          {match.scheduled_at ? ` · ${formatTime(match.scheduled_at)}` : ""}
-                        </div>
-                        {match.pending_score_a !== null && match.pending_score_b !== null ? (
-                          <div className="mt-0.5 text-xs text-[#7a4409]">
-                            Proposition des joueurs : {match.pending_score_a} – {match.pending_score_b} · en attente de
-                            l&apos;adversaire, ou saisie arbitre pour trancher.
-                          </div>
-                        ) : null}
-                      </div>
-                      {match.status === "finished" ? (
-                        <div className="flex items-center gap-2">
-                          <div className="text-[15px] font-semibold tabular-nums">
-                            {match.score_a} – {match.score_b}
-                          </div>
-                          <details className="relative">
-                            <summary className="btn-quiet cursor-pointer">Corriger</summary>
-                            <form action={enterScore} className="mt-2 flex items-center gap-1.5">
-                              <input type="hidden" name="matchId" value={match.id} />
-                              <input type="hidden" name="tournamentId" value={match.tournament_id} />
-                              <input
-                                className="input w-14 text-center"
-                                name="scoreA"
-                                type="number"
-                                min={0}
-                                max={99}
-                                defaultValue={match.score_a ?? 0}
-                                aria-label="Nouveau score A"
-                              />
-                              <span className="text-xs text-muted">–</span>
-                              <input
-                                className="input w-14 text-center"
-                                name="scoreB"
-                                type="number"
-                                min={0}
-                                max={99}
-                                defaultValue={match.score_b ?? 0}
-                                aria-label="Nouveau score B"
-                              />
-                              <button type="submit" className="btn-quiet">
-                                Enregistrer
-                              </button>
-                            </form>
-                          </details>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          {stoppedSeries.has(`${match.phase}:${match.round}`) ? null : (
-                            <form action={startMatch}>
-                              <input type="hidden" name="matchId" value={match.id} />
-                              <input type="hidden" name="tournamentId" value={match.tournament_id} />
-                              <input
-                                className="input w-14 text-center"
-                                name="court"
-                                type="number"
-                                min={1}
-                                max={settings.courtCount}
-                                placeholder="auto"
-                                aria-label="Terrain"
-                              />
-                              <button type="submit" className="btn-quiet">
-                                Lancer
-                              </button>
-                            </form>
-                          )}
-                          <form action={enterScore} className="flex items-center gap-1.5">
-                            <input type="hidden" name="matchId" value={match.id} />
-                            <input type="hidden" name="tournamentId" value={match.tournament_id} />
-                            <input className="input w-14 text-center" name="scoreA" type="number" min={0} max={99} aria-label="Score A" />
-                            <span className="text-xs text-muted">–</span>
-                            <input className="input w-14 text-center" name="scoreB" type="number" min={0} max={99} aria-label="Score B" />
-                            <button type="submit" className="btn-quiet">
-                              OK
-                            </button>
-                          </form>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Card>
-          </div>
-
-          {settings.format === "timed" ? (
-            <div className="mt-3.5 flex items-center justify-between gap-3">
-              <p className="text-[13px] text-muted">
-                {timedRounds.length} ronde{timedRounds.length > 1 ? "s" : ""} lancée{timedRounds.length > 1 ? "s" : ""}.
-              </p>
-              <form action={addTimedRound}>
-                <input type="hidden" name="tournamentId" value={tournament.id} />
-                <button type="submit" className="btn-ghost">
-                  Lancer la ronde suivante
-                </button>
-              </form>
-            </div>
-          ) : null}
-        </>
-      )}
-      </>
       )}
 
       <SectionTitle>Annonce aux inscrits</SectionTitle>
@@ -557,7 +641,7 @@ export default async function ManageTournamentPage({
           </Field>
           <div className="flex justify-end">
             <button type="submit" className="btn-primary">
-              Publier l'annonce
+              Publier l&apos;annonce
             </button>
           </div>
         </form>
@@ -571,7 +655,7 @@ export default async function ManageTournamentPage({
             <p className="mt-1 text-[13px] leading-relaxed text-muted">
               Efface {registrations.length} inscription{registrations.length > 1 ? "s" : ""}, {matches.length} match
               {matches.length > 1 ? "s" : ""}, les tableaux, les défis et les annonces. Les notifications liées
-              disparaissent aussi de l'espace des joueurs. Cette action est irréversible : pour garder l'historique,
+              disparaissent aussi de l&apos;espace des joueurs. Cette action est irréversible : pour garder l&apos;historique,
               passez plutôt le tournoi en « Terminé ».
             </p>
             {matchesStarted ? (

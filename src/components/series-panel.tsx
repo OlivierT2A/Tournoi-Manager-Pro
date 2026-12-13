@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Badge, Card, Notice } from "@/components/ui";
-import { AutoRefresh } from "@/components/live-screen";
+import { AutoRefresh, LiveClock } from "@/components/live-screen";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import {
   closeSeries,
@@ -108,6 +108,13 @@ export function SeriesPanel({
           <span className="text-[13px] text-muted">
             {current.finished} / {current.total} match(s) joué(s) · {matchDuration} min
           </span>
+        </div>
+        <div className="flex items-baseline gap-2 rounded-lg bg-canvas px-3 py-1.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Chrono</span>
+          <LiveClock
+            endsAt={current.started ? current.ends_at : null}
+            className="text-[20px] font-semibold leading-none"
+          />
         </div>
         <div className="flex items-center gap-2">
           <Link href={`/ecran/${tournamentId}`} target="_blank" rel="noreferrer" className="btn-ghost">
