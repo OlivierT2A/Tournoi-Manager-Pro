@@ -253,8 +253,21 @@ export default async function ManageTournamentPage({
       : matches
           .filter((match) => `${match.phase}:${match.round}` === currentKey && match.status !== "finished")
           .sort(byOrder);
+  // Matchs d'une série arrêtée avant la fin : ils ne se joueront plus, seuls
+  // leurs scores manquent. Ils sortent de « Matchs à venir », sinon une ronde
+  // ancienne s'y affiche au milieu de la ronde en cours.
+  const isStoppedMatch = (match: PageMatch) =>
+    `${match.phase}:${match.round}` !== currentKey && stoppedSeries.has(`${match.phase}:${match.round}`);
+  const stoppedMatches = matches
+    .filter((match) => match.status !== "finished" && isStoppedMatch(match))
+    .sort(byOrder);
   const upcomingMatches = matches
-    .filter((match) => match.status !== "finished" && `${match.phase}:${match.round}` !== currentKey)
+    .filter(
+      (match) =>
+        match.status !== "finished" &&
+        `${match.phase}:${match.round}` !== currentKey &&
+        !isStoppedMatch(match),
+    )
     .sort(byOrder);
   const finishedMatches = [...finished].sort(byOrder);
   const showCurrentList = currentMatches.length > 0;
@@ -581,6 +594,19 @@ export default async function ManageTournamentPage({
                           />
                         ))
                       )}
+                      {stoppedMatches.length > 0 ? (
+                        <>
+                          <GroupHeader>Scores à saisir · série arrêtée</GroupHeader>
+                          {stoppedMatches.map((match) => (
+                            <MatchRow
+                              key={match.id}
+                              match={match}
+                              courtCount={settings.courtCount}
+                              stopped
+                            />
+                          ))}
+                        </>
+                      ) : null}
                       <GroupHeader>Matchs terminés</GroupHeader>
                       {finishedMatches.length === 0 ? (
                         <EmptyState title="Aucun match terminé" />
