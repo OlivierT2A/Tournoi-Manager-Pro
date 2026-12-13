@@ -4,9 +4,11 @@ import {
   canClose,
   canRegenerate,
   canStart,
+  canStop,
   clockLabel,
   clockRemainingMs,
   courtBoard,
+  freeCourtNumbers,
   mixedSeries,
   seriesBoard,
   type SeriesMatch,
@@ -83,7 +85,23 @@ describe("séries", () => {
     expect(canClose(complete!)).toBe(true);
   });
 
-  it("ne démarre pas la série suivante avant la fin du chrono précédent", () => {
+  it("arrête une série avant la fin du chrono, même avec des scores manquants", () => {
+    const [running] = buildSeriesBoard(
+      [row({ starts_at: 1000, ends_at: 9000 })],
+      [match({ status: "running" }), match({ id: "m2" })],
+    );
+    expect(canStop(running!)).toBe(true);
+
+    // Série arrêtée : close, donc elle ne retient plus la suivante.
+    const [stopped] = buildSeriesBoard(
+      [row({ starts_at: 1000, ends_at: 4000, closed_at: 4000 })],
+      [match({ status: "finished", score_a: 21, score_b: 10 }), match({ id: "m2" })],
+    );
+    expect(stopped!.done).toBe(true);
+    expect(canStop(stopped!)).toBe(false);
+  });
+
+  it("démarre la série suivante dès que la précédente est close", () => {
     const slots = buildSeriesBoard(
       [
         row({ id: "s1", round: 1, starts_at: 1000, ends_at: 5000, closed_at: 3000 }),
@@ -93,8 +111,46 @@ describe("séries", () => {
     );
     const board = seriesBoard(slots);
     expect(board.current?.round).toBe(2);
-    expect(canStart(board.current!, board.previous, 4000)).toBe(false);
-    expect(canStart(board.current!, board.previous, 5000)).toBe(true);
+    // La clôture a coupé le chrono : `ends_at` reste dans le futur, la série 2
+    // démarre quand même.
+    expect(canStart(board.current!, board.previous)).toBe(true);
+  });
+
+  it("attend la clôture de la série précédente", () => {
+    const slots = buildSeriesBoard(
+      [
+        row({ id: "s1", round: 1, starts_at: 1000, ends_at: 5000 }),
+        row({ id: "s2", round: 2 }),
+      ],
+      [match({ round: 1, status: "finished", score_a: 21, score_b: 12 }), match({ id: "m2", round: 2 })],
+    );
+    const previous = slots.find((slot) => slot.round === 1)!;
+    const next = slots.find((slot) => slot.round === 2)!;
+    expect(canStart(next, previous)).toBe(false);
+    expect(canStart(next, { ...previous, closed_at: 4000 })).toBe(true);
+  });
+
+  it("ne propose pas de départ quand tous les scores sont déjà saisis", () => {
+    const [slot] = buildSeriesBoard(
+      [row()],
+      [match({ status: "finished", score_a: 21, score_b: 10 })],
+    );
+    expect(canStart(slot!, null)).toBe(false);
+  });
+
+  it("propose un terrain libre pour chaque match à lancer", () => {
+    const courts = freeCourtNumbers(
+      [
+        { id: "a", status: "running", court: 1 },
+        { id: "b", status: "running", court: 3 },
+        { id: "c", status: "scheduled", court: null },
+        { id: "d", status: "scheduled", court: null },
+        { id: "e", status: "finished", court: 2 },
+      ],
+      3,
+    );
+    expect(courts.get("c")).toBe(2);
+    expect(courts.get("d")).toBeUndefined();
   });
 
   it("détecte une série mixte", () => {

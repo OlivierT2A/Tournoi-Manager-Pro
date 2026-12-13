@@ -1,18 +1,22 @@
 import Link from "next/link";
 import { Badge, Card, Notice } from "@/components/ui";
-import { LiveClock } from "@/components/live-screen";
+import { AutoRefresh } from "@/components/live-screen";
+import { ConfirmSubmit } from "@/components/confirm-submit";
 import {
   closeSeries,
   declareForfeit,
   openSeries,
   regenerateSeries,
   setAttendance,
+  stopSeries,
 } from "@/app/actions/series";
-import { startMatch } from "@/app/actions/organisation";
+import { addTimedRound, startMatch } from "@/app/actions/organisation";
 import {
   canClose,
   canRegenerate,
   canStart,
+  canStop,
+  freeCourtNumbers,
   seriesBoard,
   seriesLabel,
   type SeriesSlot,
@@ -59,7 +63,6 @@ export function SeriesPanel({
   players: Array<{ id: string; player_name: string }>;
   presentIds: string[];
 }) {
-  const now = Date.now();
   const board = seriesBoard(slots);
   const current = board.current;
   const present = new Set(presentIds);
@@ -68,8 +71,18 @@ export function SeriesPanel({
     return (
       <Card className="mt-3.5 p-5">
         <p className="text-[13.5px] text-muted">
-          Toutes les séries sont terminées. Générez le tableau suivant ou clôturez le tournoi.
+          {timed
+            ? "Toutes les séries sont closes. Préparez la série suivante pour composer les nouvelles paires."
+            : "Toutes les séries sont terminées. Générez le tableau suivant ou clôturez le tournoi."}
         </p>
+        {timed ? (
+          <form action={addTimedRound} className="mt-3">
+            <input type="hidden" name="tournamentId" value={tournamentId} />
+            <button type="submit" className="btn-primary">
+              Préparer la série suivante
+            </button>
+          </form>
+        ) : null}
       </Card>
     );
   }
@@ -77,8 +90,12 @@ export function SeriesPanel({
   const currentMatches = matches
     .filter((match) => match.phase === current.phase && match.round === current.round)
     .sort((a, b) => (a.court ?? 99) - (b.court ?? 99) || a.seq - b.seq);
-  const canOpen = !current.started && canClose(current) === false && canStart(current, board.previous, now);
-  const blockedByTimer = !current.started && board.previous !== null && !canStart(current, board.previous, now);
+  // Terrain proposé d'office pour les matchs encore à lancer : premier terrain
+  // libre de la série, un numéro différent par match.
+  const courts = freeCourtNumbers(currentMatches, courtCount);
+  const canOpen = !current.started && !canClose(current) && canStart(current, board.previous);
+  const blockedByTimer =
+    !current.started && !canClose(current) && board.previous !== null && !canStart(current, board.previous);
 
   return (
     <Card className="mt-3.5 overflow-hidden">
@@ -96,21 +113,33 @@ export function SeriesPanel({
           <Link href={`/ecran/${tournamentId}`} target="_blank" rel="noreferrer" className="btn-ghost">
             Ouvrir l&apos;écran public
           </Link>
-          {!current.started ? (
+          {!current.started && !canClose(current) ? (
             <form action={openSeries}>
               <input type="hidden" name="tournamentId" value={tournamentId} />
               <button type="submit" className="btn-primary" disabled={!canOpen}>
                 Démarrer la série
               </button>
             </form>
-          ) : (
+          ) : null}
+          {current.started || canClose(current) ? (
             <form action={closeSeries}>
               <input type="hidden" name="tournamentId" value={tournamentId} />
               <button type="submit" className="btn-primary" disabled={!canClose(current)}>
                 Clôturer la série
               </button>
             </form>
-          )}
+          ) : null}
+          {current.started && canStop(current) && !canClose(current) ? (
+            <form action={stopSeries}>
+              <input type="hidden" name="tournamentId" value={tournamentId} />
+              <ConfirmSubmit
+                className="btn-quiet text-warn"
+                message="Arrêter la série maintenant ? Le chrono s'arrête, les terrains se libèrent et la série suivante peut démarrer. Les matchs sans score restent à saisir."
+              >
+                Arrêter la série
+              </ConfirmSubmit>
+            </form>
+          ) : null}
           {timed && !current.started ? (
             <form action={regenerateSeries}>
               <input type="hidden" name="tournamentId" value={tournamentId} />
@@ -125,8 +154,8 @@ export function SeriesPanel({
       {blockedByTimer ? (
         <div className="px-5 pt-4">
           <Notice tone="info">
-            La série suivante attend la fin du chrono de la précédente. Un terrain reste occupé jusqu&apos;à la fin
-            de la série, même si le score est déjà saisi.
+            La série précédente n&apos;est pas encore close : clôturez-la, ou arrêtez-la si des scores manquent,
+            pour lancer celle-ci.
           </Notice>
         </div>
       ) : null}
@@ -134,8 +163,9 @@ export function SeriesPanel({
       {current.started && current.missing > 0 ? (
         <div className="px-5 pt-4">
           <Notice tone="info">
-            {current.missing} match(s) sans score. La clôture de la série est bloquée tant qu&apos;il manque un score :
-            les joueurs peuvent saisir, l&apos;arbitre peut trancher.
+            {current.missing} match(s) sans score. Les joueurs peuvent saisir, l&apos;arbitre peut trancher, ou vous
+            pouvez clôturer en saisissant tous les scores. Pour finir la série plus tôt, utilisez « Arrêter la
+            série » : le chrono s&apos;arrête et la suivante peut démarrer.
           </Notice>
         </div>
       ) : null}
@@ -176,8 +206,8 @@ export function SeriesPanel({
                           type="number"
                           min={1}
                           max={courtCount}
-                          defaultValue={match.court ?? ""}
-                          placeholder="T."
+                          defaultValue={match.court ?? courts.get(match.id) ?? ""}
+                          placeholder="auto"
                           aria-label="Terrain"
                         />
                         <button type="submit" className="btn-quiet">
@@ -208,7 +238,18 @@ export function SeriesPanel({
           Ensuite : {seriesLabel(board.next.phase, board.next.round)} · {board.next.total} match(s) préparé(s)
           {board.next.started ? "" : " · équipes régénérables avant le départ"}
         </div>
+      ) : timed && current.started ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-5 py-3.5 text-[13px] text-muted">
+          <span>Ensuite : aucune série préparée.</span>
+          <form action={addTimedRound}>
+            <input type="hidden" name="tournamentId" value={tournamentId} />
+            <button type="submit" className="btn-quiet">
+              Préparer la série suivante
+            </button>
+          </form>
+        </div>
       ) : null}
+      <AutoRefresh seconds={15} />
 
       <div className="border-t border-line-soft px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -22,12 +22,13 @@ import {
   canClose,
   canRegenerate,
   canStart,
+  canStop,
   missingScoreMatches,
   seriesLabel,
   seriesBoard,
   type SeriesRow,
 } from "@/domain/series";
-import { prepareTimedSeries, resetTimedSeries } from "@/lib/series-flow";
+import { ensureSeriesRows, prepareTimedSeries, resetTimedSeries } from "@/lib/series-flow";
 import { announceSeries } from "@/lib/match-notify";
 import { formatTime } from "@/lib/format";
 import { ensureSeriesSchema } from "@/lib/schema";
@@ -55,7 +56,25 @@ function back(tournamentId: string, query = ""): string {
 
 async function loadBoard(tournamentId: string) {
   const [seriesRows, matches] = await Promise.all([listSeries(tournamentId), listMatches(tournamentId)]);
-  return buildSeriesBoard(seriesRows as SeriesRow[], matches);
+  let slots = buildSeriesBoard(seriesRows as SeriesRow[], matches);
+
+  // Un tournoi créé avant les séries a des matchs sans ligne `series` : la
+  // série s'affichait sans identifiant et le chrono ne pouvait jamais partir
+  // (mise à jour sur un identifiant vide, sans erreur). On crée la ligne
+  // manquante avant d'agir.
+  const orphans = slots.filter((slot) => slot.id === null);
+  if (orphans.length > 0) {
+    await ensureSeriesRows(
+      getDb(),
+      tournamentId,
+      orphans.map((slot) => ({ phase: slot.phase, round: slot.round })),
+      Date.now(),
+    );
+    const repaired = await listSeries(tournamentId);
+    slots = buildSeriesBoard(repaired as SeriesRow[], matches);
+  }
+
+  return slots;
 }
 
 async function log(viewer: Viewer, action: string, tournament: Tournament, summary: string): Promise<void> {
@@ -117,15 +136,15 @@ export async function openSeries(formData: FormData): Promise<void> {
   const slot = board.current;
   if (!slot) redirect(back(tournamentId, "erreur=serie"));
   if (slot.started) redirect(back(tournamentId, "erreur=demarre"));
-  if (slot.matches.length === 0) redirect(back(tournamentId, "erreur=serie"));
-  if (!canStart(slot, board.previous, Date.now())) redirect(back(tournamentId, "erreur=attente"));
+  if (slot.matches.length === 0 || slot.id === null) redirect(back(tournamentId, "erreur=serie"));
+  // Tous les scores sont déjà saisis : il reste à clôturer, pas à démarrer.
+  if (slot.missing === 0) redirect(back(tournamentId, "erreur=scores"));
+  if (!canStart(slot, board.previous)) redirect(back(tournamentId, "erreur=attente"));
 
-  // Chaque match doit avoir son terrain : un tournoi ne se joue pas à deux
-  // matchs sur le même terrain en même temps.
+  // Un terrain porte un seul match à la fois. S'il y a plus de matchs que de
+  // terrains, les premiers partent sur les terrains et les autres restent en
+  // attente : ils se lancent un par un dès qu'un terrain se libère.
   const timed = tournament.format === "timed";
-  if (slot.matches.length > settings.courtCount && timed) {
-    redirect(back(tournamentId, `erreur=terrains&matchs=${slot.matches.length}&terrains=${settings.courtCount}`));
-  }
 
   const now = Date.now();
   const durationMs = settings.matchDurationMinutes * 60_000;
@@ -133,19 +152,23 @@ export async function openSeries(formData: FormData): Promise<void> {
   const statements: Array<ReturnType<typeof db.prepare>> = [];
 
   if (timed) {
-    // Ronde continue : tout le monde joue en même temps, un terrain par match.
+    // Ronde continue : le chrono est commun à la série. Les matchs qui ont un
+    // terrain partent tout de suite ; les autres attendent un terrain libre.
     const ordered = [...slot.matches].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-    const terrain = new Map<number, number>();
-    ordered.forEach((match, index) => terrain.set(index, (index % settings.courtCount) + 1));
-    ordered.forEach((match, index) => {
+    let nextCourt = 1;
+    for (const match of ordered) {
+      // Un match déjà joué ou déjà sur un terrain ne bouge pas : le départ de
+      // la série ne remet jamais un score en jeu.
+      if (match.status !== "scheduled" || nextCourt > settings.courtCount) continue;
       statements.push(
         db
           .prepare(
             "UPDATE matches SET status = 'running', court = ?, started_at = ?, updated_at = ? WHERE id = ?",
           )
-          .bind(terrain.get(index) ?? null, now, now, match.id),
+          .bind(nextCourt, now, now, match.id),
       );
-    });
+      nextCourt += 1;
+    }
   }
 
   await db.batch([
@@ -215,10 +238,63 @@ export async function closeSeries(formData: FormData): Promise<void> {
     redirect(back(tournamentId, "erreur=scores"));
   }
 
-  await write("UPDATE series SET closed_at = ?, updated_at = ? WHERE id = ?", [Date.now(), Date.now(), slot.id]);
+  // La clôture termine la série : son chrono s'arrête à cet instant, même s'il
+  // restait du temps. Les terrains sont libres et la série suivante démarre
+  // tout de suite, sans attendre une fin de chrono qui ne veut plus rien dire.
+  // Pour fermer une série dont un score manque, `stopSeries` sert à cela.
+  const now = Date.now();
+  const endsAt = slot.ends_at === null ? null : Math.min(slot.ends_at, now);
+  await write("UPDATE series SET closed_at = ?, ends_at = ?, updated_at = ? WHERE id = ?", [
+    now,
+    endsAt,
+    now,
+    slot.id,
+  ]);
   await log(viewer, "series.close", tournament, `${seriesLabel(slot.phase, slot.round)} close`);
   refresh(tournamentId);
   redirect(back(tournamentId, "serie=close"));
+}
+
+/**
+ * Arrête une série avant la fin du chrono, même si des scores manquent : un
+ * match interrompu, un terrain qui ferme, un tournoi qui doit avancer. La série
+ * est close, son chrono est coupé et les terrains se libèrent. Les matchs sans
+ * score restent à saisir dans la liste des matchs du tournoi.
+ */
+export async function stopSeries(formData: FormData): Promise<void> {
+  const viewer = await manager();
+  const tournamentId = cleanText(formData.get("tournamentId"), 80);
+  const tournament = await getTournament(tournamentId);
+  if (!tournament) redirect("/organisation/tournois?erreur=introuvable");
+  if (!canManageTournament({ role: viewer.role, clubId: viewer.clubId }, tournament.club_id)) {
+    redirect("/organisation/tournois?erreur=droits");
+  }
+
+  const slots = await loadBoard(tournamentId);
+  const slot = seriesBoard(slots).current;
+  if (!slot || slot.id === null || !canStop(slot)) redirect(back(tournamentId, "erreur=serie"));
+
+  const now = Date.now();
+  const endsAt = slot.ends_at === null ? now : Math.min(slot.ends_at, now);
+  const db = getDb();
+  await db.batch([
+    // Les matchs non joués repartent sans terrain : plus rien n'occupe un
+    // terrain pour une série qui n'existe plus. Leurs scores restent à saisir.
+    db
+      .prepare(
+        `UPDATE matches
+            SET status = 'scheduled', court = NULL, started_at = NULL, updated_at = ?
+          WHERE tournament_id = ? AND phase = ? AND round = ? AND status <> 'finished'`,
+      )
+      .bind(now, tournamentId, slot.phase, slot.round),
+    db
+      .prepare("UPDATE series SET closed_at = ?, ends_at = ?, updated_at = ? WHERE id = ?")
+      .bind(now, endsAt, now, slot.id),
+  ]);
+
+  await log(viewer, "series.stop", tournament, `${seriesLabel(slot.phase, slot.round)} arrêtée avant son terme`);
+  refresh(tournamentId);
+  redirect(back(tournamentId, "serie=arretee"));
 }
 
 /** Régénère la série en cours, tant que son chrono n'est pas parti (ronde continue). */

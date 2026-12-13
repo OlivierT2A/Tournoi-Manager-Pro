@@ -599,19 +599,38 @@ export async function addTimedRound(formData: FormData): Promise<void> {
   const back = `/organisation/tournois/${tournamentId}`;
 
   const matches = await listMatches(tournamentId);
+  const seriesRows = await listSeries(tournamentId);
+  const closedKeys = new Set(
+    seriesRows.filter((line) => line.closed_at !== null).map((line) => `${line.phase}:${line.round}`),
+  );
   const timed = matches.filter((match) => match.phase === "timed");
   const currentRound = timed.reduce((max, match) => Math.max(max, match.round), 0);
+  const board = seriesBoard(buildSeriesBoard(seriesRows, matches));
+  const current = board.current;
+  // Série ouverte dont tous les matchs sont joués : il reste à la clôturer. Une
+  // nouvelle ronde attendrait les mêmes joueurs et les mêmes terrains.
+  if (current && !current.done && current.total > 0 && current.missing === 0) {
+    redirect(`${back}?erreur=rondes`);
+  }
   // Une ronde ne se programme pas avant que la précédente soit jouée : sinon
-  // deux rondes se disputent les mêmes joueurs et les mêmes terrains.
-  if (timed.some((match) => match.round === currentRound && match.status !== "finished")) {
+  // deux rondes se disputent les mêmes joueurs et les mêmes terrains. Une série
+  // arrêtée avant son terme est close : ses matchs sans score ne bloquent rien.
+  if (
+    timed.some(
+      (match) =>
+        match.round === currentRound &&
+        match.status !== "finished" &&
+        !closedKeys.has(`timed:${match.round}`),
+    )
+  ) {
     redirect(`${back}?erreur=rondes`);
   }
 
-  // Une série déjà préparée (matchs créés, chrono pas parti) est régénérée sur
-  // place : les arrivants entrent, les paires sont refaites.
-  const seriesRows = await listSeries(tournamentId);
-  const board = seriesBoard(buildSeriesBoard(seriesRows, matches));
-  const ready = board.current && !board.current.started && !board.current.done ? board.current : null;
+  // Une série déjà préparée (matchs créés, aucun joué, chrono pas parti) est
+  // régénérée sur place : les arrivants entrent, les paires sont refaites. Un
+  // match déjà joué ne disparaît jamais, son score est gardé.
+  const ready =
+    current && !current.started && !current.done && current.finished === 0 ? current : null;
   const nextRound = ready?.round ?? nextTimedRound(timed.map((match) => match.round));
 
   const registrations = await listRegistrations(tournamentId);

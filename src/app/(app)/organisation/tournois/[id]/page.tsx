@@ -31,6 +31,8 @@ const SERIES_MESSAGES: Record<string, string> = {
   close: "Série close : les scores sont figés, la suivante peut démarrer à la fin du chrono.",
   regeneree: "Série régénérée : les paires et les matchs sont refaits.",
   lance: "Match lancé sur son terrain.",
+  arretee:
+    "Série arrêtée avant son terme : le chrono est coupé, les terrains sont libres et la série suivante peut démarrer. Les scores déjà saisis sont gardés.",
 };
 
 const MESSAGES: Record<string, string> = {
@@ -107,6 +109,13 @@ export default async function ManageTournamentPage({
   const poolsDone = poolPhaseMatches.length > 0 && poolPhaseMatches.every((match) => match.status === "finished");
   const jokerEntries = entries.filter((entry) => entry.is_joker === 1);
   const matchesStarted = matches.some((match) => match.status !== "scheduled");
+  // Série arrêtée avant son terme : ses matchs non joués ne se lancent plus,
+  // leurs scores restent à saisir depuis la liste des matchs.
+  const stoppedSeries = new Set(
+    seriesRows
+      .filter((line) => line.closed_at !== null)
+      .map((line) => `${line.phase}:${line.round}`),
+  );
   const canManage =
     isManager(viewer.role) &&
     canManageTournament({ role: viewer.role, clubId: viewer.clubId }, tournament.club_id);
@@ -431,7 +440,9 @@ export default async function ManageTournamentPage({
                               ? "Score en attente de confirmation"
                               : match.status === "running"
                                 ? "En cours"
-                                : "À jouer"}
+                                : stoppedSeries.has(`${match.phase}:${match.round}`)
+                                  ? "Série arrêtée · score à saisir"
+                                  : "À jouer"}
                           {match.court ? ` · terrain ${match.court}` : ""}
                           {match.scheduled_at ? ` · ${formatTime(match.scheduled_at)}` : ""}
                         </div>
@@ -479,22 +490,24 @@ export default async function ManageTournamentPage({
                         </div>
                       ) : (
                         <div className="flex items-center gap-2">
-                          <form action={startMatch}>
-                            <input type="hidden" name="matchId" value={match.id} />
-                            <input type="hidden" name="tournamentId" value={match.tournament_id} />
-                            <input
-                              className="input w-14 text-center"
-                              name="court"
-                              type="number"
-                              min={1}
-                              max={settings.courtCount}
-                              placeholder="T."
-                              aria-label="Terrain"
-                            />
-                            <button type="submit" className="btn-quiet">
-                              Lancer
-                            </button>
-                          </form>
+                          {stoppedSeries.has(`${match.phase}:${match.round}`) ? null : (
+                            <form action={startMatch}>
+                              <input type="hidden" name="matchId" value={match.id} />
+                              <input type="hidden" name="tournamentId" value={match.tournament_id} />
+                              <input
+                                className="input w-14 text-center"
+                                name="court"
+                                type="number"
+                                min={1}
+                                max={settings.courtCount}
+                                placeholder="auto"
+                                aria-label="Terrain"
+                              />
+                              <button type="submit" className="btn-quiet">
+                                Lancer
+                              </button>
+                            </form>
+                          )}
                           <form action={enterScore} className="flex items-center gap-1.5">
                             <input type="hidden" name="matchId" value={match.id} />
                             <input type="hidden" name="tournamentId" value={match.tournament_id} />

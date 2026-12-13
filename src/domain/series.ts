@@ -46,7 +46,7 @@ export type SeriesSlot = {
   finished: number;
   running: number;
   missing: number;
-  /** Tous les matchs sont joués et la série a été close par l'organisation. */
+  /** La série est close par l'organisation : elle ne bloque plus la suivante. */
   done: boolean;
   /** Le chrono est parti. */
   started: boolean;
@@ -86,7 +86,9 @@ function summarize(
     finished,
     running,
     missing: matches.length - finished,
-    done: matches.length > 0 && finished === matches.length && row.closed_at !== null,
+    // Une série arrêtée avant son terme reste close : ses matchs sans score ne
+    // doivent pas retenir les terrains ni bloquer la série suivante.
+    done: row.closed_at !== null,
     started: row.starts_at !== null,
   };
 }
@@ -164,21 +166,33 @@ export function canClose(slot: SeriesSlot): boolean {
   return slot.total > 0 && slot.missing === 0 && slot.closed_at === null;
 }
 
+/**
+ * Arrêt anticipé : l'organisation peut arrêter une série avant la fin du
+ * chrono, même si des scores manquent. Les matchs sans score restent à saisir.
+ */
+export function canStop(slot: SeriesSlot): boolean {
+  return slot.total > 0 && slot.closed_at === null;
+}
+
 /** Matchs encore sans score : la liste à réclamer avant de clore. */
 export function missingScoreMatches(slot: SeriesSlot): SeriesMatch[] {
   return slot.matches.filter((match) => match.status !== "finished");
 }
 
 /**
- * Départ possible : aucune série n'est en cours, et la précédente est close et
- * son chrono écoulé. C'est ce qui garde les terrains occupés jusqu'au bout de la
- * série, même si tous les scores sont arrivés tôt.
+ * Départ possible : aucune série n'est en cours et la précédente est close.
+ *
+ * Une série close ne retient plus les terrains : sa clôture (ou son arrêt) a
+ * coupé son chrono. On ne relit donc pas `ends_at`, qui peut rester dans le
+ * futur sur une série close trop tôt ou sur d'anciennes données, et bloquait
+ * alors le départ de la série suivante sans aucun moyen de le forcer.
  */
-export function canStart(slot: SeriesSlot, previous: SeriesSlot | null, now: number): boolean {
+export function canStart(slot: SeriesSlot, previous: SeriesSlot | null): boolean {
   if (slot.started || slot.done || slot.total === 0) return false;
+  // Tous les scores sont déjà là : la série attend sa clôture, pas un départ.
+  if (slot.missing === 0) return false;
   if (!previous) return true;
-  if (previous.closed_at === null) return false;
-  return previous.ends_at === null || now >= previous.ends_at;
+  return previous.closed_at !== null;
 }
 
 export function clockRemainingMs(endsAt: number | null, now: number): number {
@@ -192,6 +206,38 @@ export function clockLabel(remainingMs: number): string {
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+/**
+ * Numéro de terrain proposé pour chaque match encore à lancer : le premier
+ * terrain libre de la série, un match différent par terrain. Le numéro part
+ * directement dans le champ du formulaire, l'organisation peut le changer.
+ */
+export function freeCourtNumbers(
+  matches: Array<{ id: string; status: string; court: number | null }>,
+  courtCount: number,
+): Map<string, number> {
+  const busy = new Set<number>();
+  for (const match of matches) {
+    if (match.status === "running" && typeof match.court === "number" && match.court >= 1) {
+      busy.add(match.court);
+    }
+  }
+  const suggestions = new Map<string, number>();
+  for (const match of matches) {
+    if (match.status !== "scheduled" || match.court !== null) continue;
+    let free: number | null = null;
+    for (let court = 1; court <= courtCount; court += 1) {
+      if (!busy.has(court)) {
+        free = court;
+        break;
+      }
+    }
+    if (free === null) continue;
+    suggestions.set(match.id, free);
+    busy.add(free);
+  }
+  return suggestions;
 }
 
 /** Matchs rangés par terrain, dans l'ordre des numéros. */
