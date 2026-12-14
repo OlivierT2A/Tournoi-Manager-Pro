@@ -64,7 +64,7 @@ function PreviousSeries({ slot, matches }: { slot: SeriesSlot; matches: LiveMatc
   return (
     <section className="min-w-0 rounded-2xl border border-line bg-card p-4">
       <h2 className="text-[13px] font-semibold uppercase tracking-wide text-muted">
-        {seriesLabel(slot.phase, slot.round)} — terminée
+        {seriesLabel(slot.phase, slot.ordinal)} — terminée
       </h2>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {[...matches]
@@ -91,7 +91,7 @@ function PreparedSeries({ slot, matches }: { slot: SeriesSlot; matches: LiveMatc
   return (
     <section className="rounded-2xl border-2 border-dashed border-line bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[15px] font-semibold">{seriesLabel(slot.phase, slot.round)} — prête</h2>
+        <h2 className="text-[15px] font-semibold">{seriesLabel(slot.phase, slot.ordinal)} — prête</h2>
         <p className="text-[13px] font-semibold text-muted">
           {matches.length} match(s) · départ au signal de l&apos;organisation
         </p>
@@ -130,18 +130,27 @@ export default async function LiveScreenPage({ params }: { params: Promise<{ id:
   const board = seriesBoard(slots);
   const current = board.current;
   const started = Boolean(current?.started);
+  // Une série se reconnaît par son identifiant : elle peut réunir deux rondes.
+  const belongsTo = (match: LiveMatch, slot: SeriesSlot | null) =>
+    slot !== null &&
+    (slot.id !== null
+      ? match.series_id === slot.id
+      : match.series_id === null && match.phase === slot.phase && match.round === slot.round);
+  const ordinalOf = new Map(seriesRows.map((line) => [line.id, line.ordinal]));
+  const seriesOfMatch = (match: LiveMatch) => {
+    const ordinal = match.series_id ? ordinalOf.get(match.series_id) : undefined;
+    return seriesLabel(seriesPhase(match.phase), ordinal ?? match.round);
+  };
   const currentMatches = current
     ? matches
-        .filter((match) => match.phase === current.phase && match.round === current.round)
+        .filter((match) => belongsTo(match, current))
         .sort((a, b) => a.seq - b.seq)
     : [];
   // Un terrain peut porter un match de la série suivante quand la précédente
   // termine : le plateau montre tous les matchs partis, pas seulement ceux de
   // la série en cours.
   const running = matches.filter((match) => match.status === "running");
-  const closedKeys = new Set(
-    seriesRows.filter((line) => line.closed_at !== null).map((line) => `${line.phase}:${line.round}`),
-  );
+  const closedIds = new Set(seriesRows.filter((line) => line.closed_at !== null).map((line) => line.id));
   const onCourt = new Map<number, LiveMatch>();
   for (const match of running) {
     if (typeof match.court === "number" && match.court >= 1) onCourt.set(match.court, match);
@@ -150,7 +159,7 @@ export default async function LiveScreenPage({ params }: { params: Promise<{ id:
   // n'est pas close. Le terrain, lui, est libre pour le match suivant.
   for (const match of matches) {
     if (match.status !== "finished" || typeof match.court !== "number" || match.court < 1) continue;
-    if (closedKeys.has(`${match.phase}:${match.round}`) || onCourt.has(match.court)) continue;
+    if ((match.series_id !== null && closedIds.has(match.series_id)) || onCourt.has(match.court)) continue;
     onCourt.set(match.court, match);
   }
   const courts = Array.from({ length: Math.max(1, settings.courtCount) }, (_, index) => ({
@@ -162,9 +171,7 @@ export default async function LiveScreenPage({ params }: { params: Promise<{ id:
   const waiting = currentMatches.filter((match) => match.status === "scheduled");
   const showCourts = started || running.length > 0;
   const nextMatches = board.next
-    ? matches
-        .filter((match) => match.phase === board.next!.phase && match.round === board.next!.round)
-        .sort((a, b) => a.seq - b.seq)
+    ? matches.filter((match) => belongsTo(match, board.next)).sort((a, b) => a.seq - b.seq)
     : [];
 
   return (
@@ -178,8 +185,8 @@ export default async function LiveScreenPage({ params }: { params: Promise<{ id:
             <p className="mt-1 text-[14px] text-muted">
               {current
                 ? started
-                  ? `${seriesLabel(current.phase, current.round)} · ${settings.matchDurationMinutes} min par match, compté depuis son départ`
-                  : `${seriesLabel(current.phase, current.round)} · ${currentMatches.length} match(s) préparé(s) · départ au signal de l'organisation`
+                  ? `${seriesLabel(current.phase, current.ordinal)} · ${settings.matchDurationMinutes} min par match, compté depuis son départ`
+                  : `${seriesLabel(current.phase, current.ordinal)} · ${currentMatches.length} match(s) préparé(s) · départ au signal de l'organisation`
                 : "En attente de la prochaine série"}
             </p>
           </div>
@@ -230,7 +237,7 @@ export default async function LiveScreenPage({ params }: { params: Promise<{ id:
                         {match ? (
                           <>
                             <p className="mt-1 flex items-baseline justify-between gap-2 text-[11.5px] text-muted">
-                              <span>{seriesLabel(seriesPhase(match.phase), match.round)}</span>
+                              <span>{seriesOfMatch(match)}</span>
                               {match.status === "running" ? (
                                 <LiveClock
                                   endsAt={matchEndsAt(match.started_at, settings.matchDurationMinutes)}
@@ -283,10 +290,7 @@ export default async function LiveScreenPage({ params }: { params: Promise<{ id:
             {board.previous ? (
               <PreviousSeries
                 slot={board.previous}
-                matches={matches.filter(
-                  (match) =>
-                    match.phase === board.previous!.phase && match.round === board.previous!.round,
-                )}
+                matches={matches.filter((match) => belongsTo(match, board.previous))}
               />
             ) : null}
           </div>
@@ -294,7 +298,7 @@ export default async function LiveScreenPage({ params }: { params: Promise<{ id:
           <aside className="min-w-0 space-y-4">
             <section className="rounded-2xl border border-line bg-card p-4">
               <h2 className="text-[13px] font-semibold uppercase tracking-wide text-muted">
-                {board.next ? `${seriesLabel(board.next.phase, board.next.round)} — à venir` : "Série suivante"}
+                {board.next ? `${seriesLabel(board.next.phase, board.next.ordinal)} — à venir` : "Série suivante"}
               </h2>
               {board.next && nextMatches.length > 0 ? (
                 <ul className="mt-2 space-y-2">

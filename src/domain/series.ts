@@ -1,10 +1,13 @@
 /**
  * Règles de déroulement d'un tournoi, sans accès à la base.
  *
- * Une **série** est l'unité de temps : une ronde de poule, une ronde continue ou
- * un tour de tableau. Tous ses matchs partagent le même chrono. Un match
- * terminé garde son terrain jusqu'à la fin de la série ; la série suivante ne
- * démarre qu'une fois la précédente close et son chrono écoulé.
+ * Une **ronde** est un numéro de tirage : chaque joueur y joue un match.
+ * Une **série** est l'unité de temps : un chrono commun, des matchs sur les
+ * terrains, une fin commune. Une ronde se joue donc parfois en plusieurs
+ * séries quand il y a moins de terrains que de matchs, et une série peut
+ * réunir les derniers matchs d'une ronde et les premiers de la suivante pour
+ * ne pas laisser un terrain vide. La liaison se fait par `matches.series_id`,
+ * le numéro affiché par `series.ordinal`.
  */
 
 export const SERIES_PHASES = ["pool", "timed", "bracket"] as const;
@@ -14,6 +17,7 @@ export type SeriesRow = {
   id: string;
   phase: SeriesPhase;
   round: number;
+  ordinal?: number | null;
   starts_at: number | null;
   ends_at: number | null;
   closed_at: number | null;
@@ -24,6 +28,7 @@ export type SeriesMatch = {
   id: string;
   phase: string;
   round: number;
+  series_id?: string | null;
   seq?: number;
   status: "scheduled" | "running" | "finished";
   court: number | null;
@@ -37,7 +42,12 @@ export type SeriesMatch = {
 export type SeriesSlot = {
   id: string | null;
   phase: SeriesPhase;
+  /** Ronde la plus ancienne de la série : sert d'ordre et de repli. */
   round: number;
+  /** Numéro affiché de la série dans le tournoi (1, 2, 3…). */
+  ordinal: number;
+  /** Rondes représentées dans cette série, dans l'ordre. */
+  rounds: number[];
   starts_at: number | null;
   ends_at: number | null;
   closed_at: number | null;
@@ -61,23 +71,35 @@ export function phaseRank(phase: SeriesPhase): number {
   return phase === "pool" ? 0 : phase === "timed" ? 0 : 1;
 }
 
-export function sortSeries<T extends { phase: SeriesPhase; round: number }>(items: T[]): T[] {
-  return [...items].sort((a, b) => phaseRank(a.phase) - phaseRank(b.phase) || a.round - b.round);
+function orderOf(item: { phase: SeriesPhase; round: number; ordinal?: number | null }): number {
+  return item.ordinal && item.ordinal > 0 ? item.ordinal : item.round;
+}
+
+export function sortSeries<T extends { phase: SeriesPhase; round: number; ordinal?: number | null }>(
+  items: T[],
+): T[] {
+  return [...items].sort(
+    (a, b) => phaseRank(a.phase) - phaseRank(b.phase) || orderOf(a) - orderOf(b) || a.round - b.round,
+  );
 }
 
 function summarize(
   row: Pick<SeriesRow, "phase" | "round" | "starts_at" | "ends_at" | "closed_at"> & {
     id: string | null;
+    ordinal?: number | null;
     mixed_confirmed?: number;
   },
   matches: SeriesMatch[],
 ): SeriesSlot {
   const finished = matches.filter((match) => match.status === "finished").length;
   const running = matches.filter((match) => match.status === "running").length;
+  const rounds = [...new Set(matches.map((match) => match.round))].sort((a, b) => a - b);
   return {
     id: row.id ?? null,
     phase: row.phase,
     round: row.round,
+    ordinal: orderOf(row),
+    rounds: rounds.length > 0 ? rounds : [row.round],
     starts_at: row.starts_at ?? null,
     ends_at: row.ends_at ?? null,
     closed_at: row.closed_at ?? null,
@@ -94,33 +116,70 @@ function summarize(
 }
 
 /**
- * Assemble les séries d'un tournoi : chaque ligne de `series` reçoit ses matchs.
- * Un match sans ligne (ancien tournoi) forme quand même une série lisible.
+ * Assemble les séries d'un tournoi : chaque ligne de `series` reçoit les matchs
+ * qui la désignent par `series_id`. Un match sans série (ancien tournoi) forme
+ * quand même une série lisible, à partir de sa ronde.
  */
 export function buildSeriesBoard(rows: SeriesRow[], matches: SeriesMatch[]): SeriesSlot[] {
-  const byKey = new Map<string, SeriesMatch[]>();
+  const known = new Set(rows.map((row) => row.id));
+  const bySeries = new Map<string, SeriesMatch[]>();
+  // Lignes qui portent au moins un match par `series_id` : une série neuve. Les
+  // autres sont d'anciennes données, rattachées à leurs matchs par la ronde.
+  const linked = new Set<string>();
+  const pending: SeriesMatch[] = [];
   for (const match of matches) {
-    const key = `${seriesPhase(match.phase)}:${match.round}`;
-    byKey.set(key, [...(byKey.get(key) ?? []), match]);
+    const key = match.series_id ?? null;
+    if (key !== null && known.has(key)) {
+      bySeries.set(key, [...(bySeries.get(key) ?? []), match]);
+      linked.add(key);
+      continue;
+    }
+    pending.push(match);
   }
 
-  const slots = rows.map((row) => summarize(row, byKey.get(`${row.phase}:${row.round}`) ?? []));
+  // Matchs sans lien : ils rejoignent la ligne de leur ronde si cette ligne
+  // n'est pas déjà reliée à une série. En ronde continue, un match sans lien
+  // sur une ronde déjà reliée est un match de la file : il attend sa série et
+  // ne s'affiche pas dans une série.
+  const legacy = new Map<string, SeriesMatch[]>();
+  for (const match of pending) {
+    const phase = seriesPhase(match.phase);
+    const owner = rows.find(
+      (row) => !linked.has(row.id) && row.phase === phase && row.round === match.round,
+    );
+    if (owner) {
+      bySeries.set(owner.id, [...(bySeries.get(owner.id) ?? []), match]);
+      continue;
+    }
+    if (phase === "timed") continue;
+    const fallback = `${phase}:${match.round}`;
+    legacy.set(fallback, [...(legacy.get(fallback) ?? []), match]);
+  }
+
+  const slots = rows.map((row) => summarize(row, bySeries.get(row.id) ?? []));
 
   // Séries vues par les matchs mais absentes de la table : on les ajoute en
   // lecture seule, sans chrono, pour qu'aucun match ne disparaisse de l'écran.
-  for (const [key, list] of byKey) {
+  for (const [, list] of legacy) {
     const phase = seriesPhase(list[0]!.phase);
-    const round = list[0]!.round;
-    if (slots.some((slot) => slot.phase === phase && slot.round === round)) continue;
     slots.push(
-      summarize(
-        { id: null, phase, round, starts_at: null, ends_at: null, closed_at: null },
-        list,
-      ),
+      summarize({ id: null, phase, round: list[0]!.round, starts_at: null, ends_at: null, closed_at: null }, list),
     );
   }
 
   return sortSeries(slots).filter((slot) => slot.total > 0);
+}
+
+/** Clés des matchs d'une série : sert aux pages pour filtrer leur liste. */
+export function seriesMatchIds(slot: SeriesSlot | null): Set<string> {
+  return new Set(slot ? slot.matches.map((match) => match.id) : []);
+}
+
+/** « Ronde 3 » ou « Rondes 3 et 4 » : les rondes réunies dans une série. */
+export function roundsLabel(slot: SeriesSlot): string {
+  if (slot.rounds.length === 0) return "";
+  if (slot.rounds.length === 1) return `Ronde ${slot.rounds[0]}`;
+  return `Rondes ${slot.rounds.join(" et ")}`;
 }
 
 export type SeriesBoard = {
@@ -142,13 +201,15 @@ export function seriesBoard(slots: SeriesSlot[]): SeriesBoard {
   const current = ordered.find((slot) => !slot.done) ?? null;
   const previous =
     [...ordered].reverse().find((slot) => slot.done) ?? null;
+  // La suivante se lit dans l'ordre des séries (numéro affiché), pas dans
+  // celui des rondes : une série peut porter la même ronde qu'une autre.
   const next =
     current === null
       ? null
       : (ordered.find(
           (slot) =>
             phaseRank(slot.phase) > phaseRank(current.phase) ||
-            (slot.phase === current.phase && slot.round > current.round),
+            (slot.phase === current.phase && slot.ordinal > current.ordinal),
         ) ?? null);
   return { previous, current, next };
 }

@@ -136,6 +136,7 @@ export async function announceSeries({
   tournament,
   phase,
   round,
+  seriesId,
   courtCount,
   timing,
   headline,
@@ -143,7 +144,10 @@ export async function announceSeries({
 }: {
   tournament: Tournament;
   phase: MatchRecord["phase"];
-  round: number;
+  /** Ronde à prévenir, quand la série n'est pas encore connue. */
+  round?: number;
+  /** Série à prévenir : elle peut réunir deux rondes. */
+  seriesId?: string | null;
   courtCount: number;
   timing: string;
   headline: string;
@@ -151,7 +155,11 @@ export async function announceSeries({
 }): Promise<number> {
   try {
     const matches = (await listMatches(tournament.id))
-      .filter((match) => match.phase === phase && match.round === round)
+      .filter((match) =>
+        seriesId
+          ? match.series_id === seriesId
+          : match.phase === phase && match.round === round,
+      )
       .sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0));
     if (matches.length === 0) return 0;
 

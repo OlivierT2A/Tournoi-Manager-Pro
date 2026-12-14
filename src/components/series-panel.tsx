@@ -21,6 +21,7 @@ import {
   freeCourtNumbers,
   matchEndsAt,
   playersFree,
+  roundsLabel,
   seriesBoard,
   seriesLabel,
   type SeriesSlot,
@@ -30,6 +31,7 @@ type PanelMatch = {
   id: string;
   phase: string;
   round: number;
+  series_id: string | null;
   seq: number;
   label: string;
   entry_a: string | null;
@@ -95,8 +97,13 @@ export function SeriesPanel({
     );
   }
 
+  // Une série se reconnaît par son identifiant : elle peut réunir deux rondes.
+  const belongsTo = (match: PanelMatch, slot: SeriesSlot) =>
+    slot.id !== null
+      ? match.series_id === slot.id
+      : match.series_id === null && match.phase === slot.phase && match.round === slot.round;
   const currentMatches = matches
-    .filter((match) => match.phase === current.phase && match.round === current.round)
+    .filter((match) => belongsTo(match, current))
     .sort((a, b) => (a.court ?? 99) - (b.court ?? 99) || a.seq - b.seq);
   // Terrains et joueurs pris par un match en cours, toutes séries confondues.
   const memberMap = new Map(Object.entries(members));
@@ -118,8 +125,7 @@ export function SeriesPanel({
       ? matches
           .filter(
             (match) =>
-              match.phase === board.next!.phase &&
-              match.round === board.next!.round &&
+              belongsTo(match, board.next!) &&
               match.status === "scheduled" &&
               playersFree(match, memberMap, busyPlayers),
           )
@@ -135,7 +141,10 @@ export function SeriesPanel({
     <Card className="mt-3.5 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-5 py-3.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-[14px] font-semibold">{seriesLabel(current.phase, current.round)}</span>
+          <span className="text-[14px] font-semibold">{seriesLabel(current.phase, current.ordinal)}</span>
+          {current.rounds.length > 1 ? (
+            <span className="text-[12.5px] text-muted">{roundsLabel(current)}</span>
+          ) : null}
           <Badge tone={current.done ? "ok" : current.started ? "accent" : "default"}>
             {current.done ? "Terminée" : current.started ? "En cours" : "Prête"}
           </Badge>
@@ -285,7 +294,7 @@ export function SeriesPanel({
         <div className="border-t border-line-soft px-5 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[13px] font-semibold">
-              {seriesLabel(board.next.phase, board.next.round)} sur les terrains libres
+              {seriesLabel(board.next.phase, board.next.ordinal)} sur les terrains libres
             </p>
             <p className="text-[12.5px] text-muted">
               {freeCourtCount} terrain(s) libre(s) · {board.next.running} match(s) déjà parti(s)
@@ -335,14 +344,14 @@ export function SeriesPanel({
       {board.next ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-5 py-3.5 text-[13px] text-muted">
           <span>
-            Ensuite : {seriesLabel(board.next.phase, board.next.round)} · {board.next.total} match(s) préparé(s)
+            Ensuite : {seriesLabel(board.next.phase, board.next.ordinal)} · {board.next.total} match(s) préparé(s)
             {board.next.started ? "" : " · elle démarre quand cette série est close, ou match par match sur un terrain libre"}
           </span>
           {timed && !board.next.started && !board.next.done ? (
             <form action={addTimedRound}>
               <input type="hidden" name="tournamentId" value={tournamentId} />
               <button type="submit" className="btn-quiet">
-                Refaire les paires de la suivante
+                Refaire la série suivante
               </button>
             </form>
           ) : null}

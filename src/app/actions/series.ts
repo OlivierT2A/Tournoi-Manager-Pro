@@ -29,7 +29,7 @@ import {
   seriesBoard,
   type SeriesRow,
 } from "@/domain/series";
-import { ensureSeriesRows, prepareTimedSeries, resetTimedSeries } from "@/lib/series-flow";
+import { ensureSeriesRows, prepareNextWave } from "@/lib/series-flow";
 import { announceSeries } from "@/lib/match-notify";
 import { formatTime } from "@/lib/format";
 import { ensureSeriesSchema } from "@/lib/schema";
@@ -198,7 +198,7 @@ export async function openSeries(formData: FormData): Promise<void> {
     await announceSeries({
       tournament,
       phase: slot.phase,
-      round: slot.round,
+      seriesId: slot.id,
       courtCount: settings.courtCount,
       timing: `départ ${formatTime(now)}`,
       headline: "Votre match",
@@ -209,12 +209,12 @@ export async function openSeries(formData: FormData): Promise<void> {
     await push(
       tournament,
       await membersOfEntries(entryIds),
-      `${seriesLabel(slot.phase, slot.round)} — départ`,
+      `${seriesLabel(slot.phase, slot.ordinal)} — départ`,
       `La série démarre : ${settings.matchDurationMinutes} min. Regardez le terrain affiché pour votre match.`,
     );
   }
 
-  await log(viewer, "series.open", tournament, `${seriesLabel(slot.phase, slot.round)} lancée`);
+  await log(viewer, "series.open", tournament, `${seriesLabel(slot.phase, slot.ordinal)} lancée`);
   refresh(tournamentId);
   redirect(back(tournamentId, "serie=ouverte"));
 }
@@ -245,7 +245,7 @@ export async function closeSeries(formData: FormData): Promise<void> {
     await push(
       tournament,
       await membersOfEntries(entryIds),
-      `${seriesLabel(slot.phase, slot.round)} — score à saisir`,
+      `${seriesLabel(slot.phase, slot.ordinal)} — score à saisir`,
       `${slot.missing} match(s) sans score. Saisissez le score pour lancer la série suivante.`,
     );
     refresh(tournamentId);
@@ -264,7 +264,7 @@ export async function closeSeries(formData: FormData): Promise<void> {
     now,
     slot.id,
   ]);
-  await log(viewer, "series.close", tournament, `${seriesLabel(slot.phase, slot.round)} close`);
+  await log(viewer, "series.close", tournament, `${seriesLabel(slot.phase, slot.ordinal)} close`);
   refresh(tournamentId);
   redirect(back(tournamentId, "serie=close"));
 }
@@ -287,6 +287,7 @@ export async function stopSeries(formData: FormData): Promise<void> {
   const slots = await loadBoard(tournamentId);
   const slot = seriesBoard(slots).current;
   if (!slot || slot.id === null || !canStop(slot)) redirect(back(tournamentId, "erreur=serie"));
+  const seriesId = slot.id;
 
   const now = Date.now();
   const endsAt = slot.ends_at === null ? now : Math.min(slot.ends_at, now);
@@ -298,15 +299,15 @@ export async function stopSeries(formData: FormData): Promise<void> {
       .prepare(
         `UPDATE matches
             SET status = 'scheduled', court = NULL, started_at = NULL, updated_at = ?
-          WHERE tournament_id = ? AND phase = ? AND round = ? AND status <> 'finished'`,
+          WHERE tournament_id = ? AND series_id = ? AND status <> 'finished'`,
       )
-      .bind(now, tournamentId, slot.phase, slot.round),
+      .bind(now, tournamentId, seriesId),
     db
       .prepare("UPDATE series SET closed_at = ?, ends_at = ?, updated_at = ? WHERE id = ?")
       .bind(now, endsAt, now, slot.id),
   ]);
 
-  await log(viewer, "series.stop", tournament, `${seriesLabel(slot.phase, slot.round)} arrêtée avant son terme`);
+  await log(viewer, "series.stop", tournament, `${seriesLabel(slot.phase, slot.ordinal)} arrêtée avant son terme`);
   refresh(tournamentId);
   redirect(back(tournamentId, "serie=arretee"));
 }
@@ -323,42 +324,35 @@ export async function regenerateSeries(formData: FormData): Promise<void> {
   if (tournament.format !== "timed") redirect(back(tournamentId, "erreur=format"));
 
   const settings = parseSettings(tournament.settings);
-  const [slots, allMatches] = await Promise.all([loadBoard(tournamentId), listMatches(tournamentId)]);
+  const slots = await loadBoard(tournamentId);
   const slot = seriesBoard(slots).current;
-  if (!slot || !canRegenerate(slot)) redirect(back(tournamentId, "erreur=demarre"));
-
-  // Les matchs de la ronde repartent au bout de la file : `seq` est unique par
-  // tournoi, donc repartir de 0 entrait en conflit avec les autres rondes et
-  // faisait planter la régénération.
-  const startSeq = allMatches.reduce((max, match) => Math.max(max, match.seq), 0) + 1;
+  if (!slot || slot.id === null || !canRegenerate(slot)) redirect(back(tournamentId, "erreur=demarre"));
 
   const db = getDb();
-  await resetTimedSeries(db, tournamentId, slot.round);
-
   const registrations = (await listRegistrations(tournamentId)).filter(
     (registration) => registration.status === "confirmed",
   );
-  const drawRegistrations = registrations.map((registration) => ({
-    id: registration.id,
-    name: registration.player_name,
-    weight: registration.weight_estimate ?? 2,
-    seedRank: registration.seed_rank,
-    gender: registration.gender,
-  }));
 
-  const prepared = await prepareTimedSeries({
+  // La série est reprise depuis zéro : ses paires et ses matchs partent, la
+  // file est recomposée avec les arrivants.
+  const outcome = await prepareNextWave({
     db,
     tournamentId,
     settings,
-    registrations: drawRegistrations,
-    round: slot.round,
-    startSeq,
+    registrations: registrations.map((registration) => ({
+      id: registration.id,
+      name: registration.player_name,
+      weight: registration.weight_estimate ?? 2,
+      seedRank: registration.seed_rank,
+      gender: registration.gender,
+    })),
     viewerId: viewer.id,
     now: Date.now(),
+    discardId: slot.id,
   });
-  if (prepared.matches === 0) redirect(back(tournamentId, "erreur=inscriptions"));
+  if (!outcome.ok) redirect(back(tournamentId, "erreur=inscriptions"));
 
-  await log(viewer, "series.regenerate", tournament, `${seriesLabel(slot.phase, slot.round)} régénérée`);
+  await log(viewer, "series.regenerate", tournament, `${seriesLabel(slot.phase, slot.ordinal)} régénérée`);
   refresh(tournamentId);
   redirect(back(tournamentId, "serie=regeneree"));
 }

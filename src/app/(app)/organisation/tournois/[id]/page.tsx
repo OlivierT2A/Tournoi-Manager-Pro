@@ -230,11 +230,7 @@ export default async function ManageTournamentPage({
   const matchesStarted = matches.some((match) => match.status !== "scheduled");
   // Série arrêtée avant son terme : ses matchs non joués ne se lancent plus,
   // leurs scores restent à saisir depuis la liste des matchs.
-  const stoppedSeries = new Set(
-    seriesRows
-      .filter((line) => line.closed_at !== null)
-      .map((line) => `${line.phase}:${line.round}`),
-  );
+  const stoppedSeries = new Set(seriesRows.filter((line) => line.closed_at !== null).map((line) => line.id));
   const canManage =
     isManager(viewer.role) &&
     canManageTournament({ role: viewer.role, clubId: viewer.clubId }, tournament.club_id);
@@ -245,29 +241,19 @@ export default async function ManageTournamentPage({
   const slots = buildSeriesBoard(seriesRows, matches);
   const board = seriesBoard(slots);
   const currentSeries = board.current;
-  const currentKey = currentSeries ? `${currentSeries.phase}:${currentSeries.round}` : null;
+  const currentIds = new Set(currentSeries ? currentSeries.matches.map((match) => match.id) : []);
   const byOrder = (a: PageMatch, b: PageMatch) => a.round - b.round || a.seq - b.seq;
-  const currentMatches =
-    currentKey === null
-      ? []
-      : matches
-          .filter((match) => `${match.phase}:${match.round}` === currentKey && match.status !== "finished")
-          .sort(byOrder);
+  const currentMatches = matches.filter((match) => currentIds.has(match.id) && match.status !== "finished").sort(byOrder);
   // Matchs d'une série arrêtée avant la fin : ils ne se joueront plus, seuls
   // leurs scores manquent. Ils sortent de « Matchs à venir », sinon une ronde
   // ancienne s'y affiche au milieu de la ronde en cours.
   const isStoppedMatch = (match: PageMatch) =>
-    `${match.phase}:${match.round}` !== currentKey && stoppedSeries.has(`${match.phase}:${match.round}`);
+    !currentIds.has(match.id) && match.series_id !== null && stoppedSeries.has(match.series_id);
   const stoppedMatches = matches
     .filter((match) => match.status !== "finished" && isStoppedMatch(match))
     .sort(byOrder);
   const upcomingMatches = matches
-    .filter(
-      (match) =>
-        match.status !== "finished" &&
-        `${match.phase}:${match.round}` !== currentKey &&
-        !isStoppedMatch(match),
-    )
+    .filter((match) => match.status !== "finished" && !currentIds.has(match.id) && !isStoppedMatch(match))
     .sort(byOrder);
   const finishedMatches = [...finished].sort(byOrder);
   const showCurrentList = currentMatches.length > 0;
@@ -577,7 +563,7 @@ export default async function ManageTournamentPage({
                               key={match.id}
                               match={match}
                               courtCount={settings.courtCount}
-                              stopped={stoppedSeries.has(`${match.phase}:${match.round}`)}
+                              stopped={isStoppedMatch(match)}
                             />
                           ))}
                         </>
@@ -629,12 +615,13 @@ export default async function ManageTournamentPage({
               {settings.format === "timed" ? (
                 <div className="mt-3.5 flex items-center justify-between gap-3">
                   <p className="text-[13px] text-muted">
-                    {timedRounds.length} ronde{timedRounds.length > 1 ? "s" : ""} lancée{timedRounds.length > 1 ? "s" : ""}.
+                    {timedRounds.length} ronde{timedRounds.length > 1 ? "s" : ""} tirée{timedRounds.length > 1 ? "s" : ""}.
+                    Le bouton prépare la série suivante ; le chrono part avec « Démarrer la série ».
                   </p>
                   <form action={addTimedRound}>
                     <input type="hidden" name="tournamentId" value={tournament.id} />
                     <button type="submit" className="btn-ghost">
-                      Lancer la ronde suivante
+                      Préparer la série suivante
                     </button>
                   </form>
                 </div>

@@ -22,16 +22,27 @@ Version validée avec l'organisateur. Ce document remplace le plan précédent.
    navigateur**, en lecture seule, puis déplacé sur le second écran par
    l'affichage étendu. Aucun second PC dédié n'est nécessaire.
 
-## Notion de série
+## Notion de ronde et de série
 
-Une **série** est l'unité de temps du tournoi : un chrono unique, un ensemble de
-matchs répartis sur les terrains, une fin commune.
+Une **ronde** est un numéro de tirage : chaque joueur y joue un match. Cinq rondes
+signifient cinq matchs par joueur.
+
+Une **série** est l'unité de temps du tournoi : un chrono unique, des matchs
+répartis sur les terrains, une fin commune.
+
+Quand il y a moins de terrains que de matchs dans une ronde, la ronde se joue en
+**plusieurs séries**. Et une série peut réunir les derniers matchs d'une ronde et
+les premiers de la suivante, pour ne pas laisser un terrain vide. Un joueur ne
+joue jamais deux matchs dans la même série.
 
 | Phase | Série |
 | --- | --- |
 | Poules et tableau | une ronde de poules, puis chaque tour du tableau |
-| Ronde continue | une ronde (série 1, série 2, …) |
+| Ronde continue | un tour de terrains, une ou deux rondes selon le remplissage |
 | Défi | inchangé pour l'instant |
+
+La liaison se fait par `matches.series_id` ; le numéro affiché est
+`series.ordinal`. Le numéro de ronde reste sur le match (`matches.round`).
 
 États d'une série : `draft` (générée, régénérable) → `running` (chrono parti) →
 `closed` (tous les scores saisis).
