@@ -601,6 +601,13 @@ export async function startBracket(formData: FormData): Promise<void> {
   redirect(`${back}?tableau=ok`);
 }
 
+/** La série mixte a-t-elle déjà été validée pour ce tournoi ? */
+async function mixedAlreadyConfirmed(tournamentId: string): Promise<boolean> {
+  await ensureSeriesSchema();
+  const found = await row<{ mixed_ok: number }>("SELECT mixed_ok FROM tournaments WHERE id = ?", [tournamentId]);
+  return (found?.mixed_ok ?? 0) === 1;
+}
+
 export async function addTimedRound(formData: FormData): Promise<void> {
   const viewer = await manager();
   const tournamentId = String(formData.get("tournamentId") ?? "");
@@ -651,8 +658,14 @@ export async function addTimedRound(formData: FormData): Promise<void> {
       played: played.get(registration.id) ?? 0,
     })),
   );
-  if (mixed.mixed && String(formData.get("mixedOk") ?? "") !== "1") {
-    redirect(`${back}?erreur=mixte`);
+  // Une validation suffit pour tout le tournoi : l'organisation ne revoit plus
+  // la demande aux rondes suivantes, sauf changement d'avis enregistré.
+  if (mixed.mixed) {
+    const confirmedOnce = await mixedAlreadyConfirmed(tournamentId);
+    if (!confirmedOnce && String(formData.get("mixedOk") ?? "") !== "1") {
+      redirect(`${back}?erreur=mixte`);
+    }
+    if (!confirmedOnce) await write("UPDATE tournaments SET mixed_ok = 1 WHERE id = ?", [tournamentId]);
   }
 
   const db = getDb();

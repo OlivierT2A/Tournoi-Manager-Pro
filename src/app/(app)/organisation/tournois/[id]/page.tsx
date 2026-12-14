@@ -454,7 +454,8 @@ export default async function ManageTournamentPage({
               <p className="text-[13.5px] font-semibold">Série mixte : validation de l&apos;organisation</p>
               <p className="mt-1 text-[13px] leading-relaxed text-muted">
                 Des joueurs ont manqué plus d&apos;une série, ou n&apos;ont encore rien joué. Ils ne joueront que les
-                séries restantes. Validez pour composer la série avec les présents.
+                séries restantes. Validez pour composer la série avec les présents. Cette validation vaut pour tout
+                le tournoi : l&apos;application ne la redemandera plus.
               </p>
               <form action={addTimedRound} className="mt-3">
                 <input type="hidden" name="tournamentId" value={tournament.id} />

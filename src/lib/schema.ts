@@ -44,6 +44,8 @@ const STATEMENTS = [
 const COLUMNS: Array<{ table: string; column: string; definition: string }> = [
   { table: "matches", column: "series_id", definition: "TEXT" },
   { table: "matches", column: "forfeit_side", definition: "TEXT" },
+  // Série mixte validée une fois : l'accord vaut pour tout le tournoi.
+  { table: "tournaments", column: "mixed_ok", definition: "INTEGER NOT NULL DEFAULT 0" },
 ];
 
 let ready: Promise<void> | null = null;

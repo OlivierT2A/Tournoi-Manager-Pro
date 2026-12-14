@@ -118,8 +118,9 @@ matchs répartis sur les terrains, une fin commune.
 - **Série mixte** : si des présents n'ont pas le même nombre de séries jouées, la
   génération est suspendue et un écran liste les écarts
   (« Joueur X : 3 séries ; joueur Y : 1 série »). Un bouton *GO série mixte*
-  enregistre `mixed_confirmed` et lance la génération. Pas de « ne plus demander » :
-  chaque série mixte est validée.
+  enregistre `mixed_confirmed` et lance la génération. Une validation suffit pour
+  tout le tournoi (`tournaments.mixed_ok`) : la demande ne revient pas aux rondes
+  suivantes.
 - Paires reformées à chaque série (tourniquet ou paires fixes, selon les réglages).
 
 ## Lot 4 — Écran public des terrains
