@@ -5,9 +5,11 @@ import { requireStaff } from "@/lib/auth";
 import { formatDate, formatTime } from "@/lib/format";
 import { DISCIPLINE_LABELS, FORMAT_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
 import { computeStandings, poolLabel } from "@/domain/draw";
+import { individualStandings } from "@/domain/standings";
 import { manageTournamentData } from "@/lib/queries";
 import { buildSeriesBoard, seriesBoard } from "@/domain/series";
 import { SeriesPanel } from "@/components/series-panel";
+import { IndividualRanking } from "@/components/ranking";
 import {
   addRegistrationByAdmin,
   addTimedRound,
@@ -66,6 +68,7 @@ const ERRORS: Record<string, string> = {
   forfait: "Ce match est déjà un forfait : son score ne se modifie plus.",
   fini: "Ce match est déjà terminé.",
   joueurs: "Un joueur de ce match est encore sur un terrain. Attendez la fin de son match.",
+  termine: "Ce tournoi est terminé : aucune série ne peut être préparée ni lancée. Repassez-le en « En cours » pour continuer.",
 };
 
 type PageMatch = Awaited<ReturnType<typeof manageTournamentData>>["matches"][number];
@@ -211,6 +214,29 @@ export default async function ManageTournamentPage({
   if (!tournament) notFound();
 
   const settings = parseSettings(tournament.settings);
+  const finishedTournament = tournament.status === "finished";
+  const timedRanking =
+    settings.format === "timed"
+      ? individualStandings(
+          registrations
+            .filter((registration) => registration.status === "confirmed")
+            .map((registration) => ({ id: registration.id, name: registration.player_name })),
+          entries.map((entry) => ({
+            id: entry.id,
+            memberIds: (entry.member_ids ?? "").split(",").filter(Boolean),
+          })),
+          matches
+            .filter((match) => match.phase === "timed")
+            .map((match) => ({
+              entryA: match.entry_a,
+              entryB: match.entry_b,
+              scoreA: match.score_a,
+              scoreB: match.score_b,
+              status: match.status,
+            })),
+          { win: settings.pointsWin, draw: settings.pointsDraw, loss: settings.pointsLoss },
+        )
+      : [];
 
   const registeredUserIds = new Set(registrations.map((registration) => registration.user_id));
   const available = players.filter((player) => !registeredUserIds.has(player.id));
@@ -425,6 +451,7 @@ export default async function ManageTournamentPage({
           <SeriesPanel
             tournamentId={tournament.id}
             timed={settings.format === "timed"}
+            finished={finishedTournament}
             courtCount={settings.courtCount}
             matchDuration={settings.matchDurationMinutes}
             slots={slots}
@@ -451,6 +478,13 @@ export default async function ManageTournamentPage({
                 </button>
               </form>
             </Card>
+          ) : null}
+
+          {settings.format === "timed" && entries.length > 0 ? (
+            <>
+              <SectionTitle>Classement</SectionTitle>
+              <IndividualRanking rows={timedRanking} />
+            </>
           ) : null}
 
           <SectionTitle>Structure et matchs</SectionTitle>
@@ -615,15 +649,18 @@ export default async function ManageTournamentPage({
               {settings.format === "timed" ? (
                 <div className="mt-3.5 flex items-center justify-between gap-3">
                   <p className="text-[13px] text-muted">
-                    {timedRounds.length} ronde{timedRounds.length > 1 ? "s" : ""} tirée{timedRounds.length > 1 ? "s" : ""}.
-                    Le bouton prépare la série suivante ; le chrono part avec « Démarrer la série ».
+                    {finishedTournament
+                      ? "Tournoi terminé : les séries ne peuvent plus être préparées ni lancées."
+                      : `${timedRounds.length} ronde${timedRounds.length > 1 ? "s" : ""} tirée${timedRounds.length > 1 ? "s" : ""}. Le bouton prépare la série suivante ; le chrono part avec « Démarrer la série ».`}
                   </p>
-                  <form action={addTimedRound}>
-                    <input type="hidden" name="tournamentId" value={tournament.id} />
-                    <button type="submit" className="btn-ghost">
-                      Préparer la série suivante
-                    </button>
-                  </form>
+                  {finishedTournament ? null : (
+                    <form action={addTimedRound}>
+                      <input type="hidden" name="tournamentId" value={tournament.id} />
+                      <button type="submit" className="btn-ghost">
+                        Préparer la série suivante
+                      </button>
+                    </form>
+                  )}
                 </div>
               ) : null}
             </>

@@ -5,6 +5,8 @@ import { requireViewer } from "@/lib/auth";
 import { formatDate, formatTime } from "@/lib/format";
 import { DISCIPLINE_LABELS, FORMAT_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
 import { computeStandings, poolLabel } from "@/domain/draw";
+import { individualStandings } from "@/domain/standings";
+import { IndividualRanking } from "@/components/ranking";
 import { tournamentOverview } from "@/lib/queries";
 import { cancelRegistration, registerToTournament } from "@/app/actions/player";
 import { proposeScore, respondScore } from "@/app/actions/scores";
@@ -55,6 +57,28 @@ export default async function TournamentPage({
     (a, b) => a - b,
   );
   const bracketMatches = matches.filter((match) => match.phase === "bracket");
+  const timedRanking =
+    settings.format === "timed"
+      ? individualStandings(
+          registrations
+            .filter((entry) => entry.status === "confirmed")
+            .map((entry) => ({ id: entry.id, name: entry.player_name })),
+          entries.map((entry) => ({
+            id: entry.id,
+            memberIds: (entry.member_ids ?? "").split(",").filter(Boolean),
+          })),
+          matches
+            .filter((match) => match.phase === "timed")
+            .map((match) => ({
+              entryA: match.entry_a,
+              entryB: match.entry_b,
+              scoreA: match.score_a,
+              scoreB: match.score_b,
+              status: match.status,
+            })),
+          { win: settings.pointsWin, draw: settings.pointsDraw, loss: settings.pointsLoss },
+        )
+      : [];
 
   return (
     <div>
@@ -205,8 +229,20 @@ export default async function TournamentPage({
         </div>
       ) : (
         <>
-          <SectionTitle>Poules et classements</SectionTitle>
-          <div className="grid gap-3.5 md:grid-cols-2">
+          {settings.format === "timed" ? (
+            <>
+              <SectionTitle>Classement</SectionTitle>
+              <IndividualRanking
+                rows={timedRanking}
+                highlight={registration ? [registration.id] : []}
+              />
+            </>
+          ) : null}
+
+          {poolIndexes.length > 0 ? (
+            <>
+              <SectionTitle>Poules et classements</SectionTitle>
+              <div className="grid gap-3.5 md:grid-cols-2">
             {poolIndexes.map((poolIndex) => {
               const poolEntries = entries.filter((entry) => entry.pool_index === poolIndex);
               const poolMatches = matches.filter(
@@ -242,7 +278,9 @@ export default async function TournamentPage({
                 </Card>
               );
             })}
-          </div>
+              </div>
+            </>
+          ) : null}
 
           {bracketMatches.length > 0 ? (
             <>

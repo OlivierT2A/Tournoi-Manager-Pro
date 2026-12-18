@@ -54,6 +54,7 @@ type PanelMatch = {
 export function SeriesPanel({
   tournamentId,
   timed,
+  finished = false,
   courtCount,
   matchDuration,
   slots,
@@ -64,6 +65,8 @@ export function SeriesPanel({
 }: {
   tournamentId: string;
   timed: boolean;
+  /** Tournoi passé en « Terminé » : plus de série à préparer ni de chrono à lancer. */
+  finished?: boolean;
   courtCount: number;
   matchDuration: number;
   slots: SeriesSlot[];
@@ -81,11 +84,13 @@ export function SeriesPanel({
     return (
       <Card className="mt-3.5 p-5">
         <p className="text-[13.5px] text-muted">
-          {timed
-            ? "Toutes les séries sont closes. Préparez la série suivante pour composer les nouvelles paires."
-            : "Toutes les séries sont terminées. Générez le tableau suivant ou clôturez le tournoi."}
+          {finished
+            ? "Tournoi terminé : les séries sont closes et aucune nouvelle série ne peut être préparée."
+            : timed
+              ? "Toutes les séries sont closes. Préparez la série suivante pour composer les nouvelles paires."
+              : "Toutes les séries sont terminées. Générez le tableau suivant ou clôturez le tournoi."}
         </p>
-        {timed ? (
+        {timed && !finished ? (
           <form action={addTimedRound} className="mt-3">
             <input type="hidden" name="tournamentId" value={tournamentId} />
             <button type="submit" className="btn-primary">
@@ -163,7 +168,7 @@ export function SeriesPanel({
           <Link href={`/ecran/${tournamentId}`} target="_blank" rel="noreferrer" className="btn-ghost">
             Ouvrir l&apos;écran public
           </Link>
-          {!current.started && !canClose(current) ? (
+          {!finished && !current.started && !canClose(current) ? (
             <form action={openSeries}>
               <input type="hidden" name="tournamentId" value={tournamentId} />
               <button type="submit" className="btn-primary" disabled={!canOpen}>
@@ -171,7 +176,7 @@ export function SeriesPanel({
               </button>
             </form>
           ) : null}
-          {current.started || canClose(current) ? (
+          {!finished && (current.started || canClose(current)) ? (
             <form action={closeSeries}>
               <input type="hidden" name="tournamentId" value={tournamentId} />
               <button type="submit" className="btn-primary" disabled={!canClose(current)}>
@@ -190,7 +195,7 @@ export function SeriesPanel({
               </ConfirmSubmit>
             </form>
           ) : null}
-          {timed && !current.started ? (
+          {timed && !finished && !current.started ? (
             <form action={regenerateSeries}>
               <input type="hidden" name="tournamentId" value={tournamentId} />
               <button type="submit" className="btn-ghost" disabled={!canRegenerate(current)}>
@@ -290,7 +295,7 @@ export function SeriesPanel({
         </div>
       ) : null}
 
-      {timed && board.next && !board.next.done && current.started ? (
+      {timed && !finished && board.next && !board.next.done && current.started ? (
         <div className="border-t border-line-soft px-5 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[13px] font-semibold">
@@ -347,7 +352,7 @@ export function SeriesPanel({
             Ensuite : {seriesLabel(board.next.phase, board.next.ordinal)} · {board.next.total} match(s) préparé(s)
             {board.next.started ? "" : " · elle démarre quand cette série est close, ou match par match sur un terrain libre"}
           </span>
-          {timed && !board.next.started && !board.next.done ? (
+          {timed && !finished && !board.next.started && !board.next.done ? (
             <form action={addTimedRound}>
               <input type="hidden" name="tournamentId" value={tournamentId} />
               <button type="submit" className="btn-quiet">
@@ -356,7 +361,7 @@ export function SeriesPanel({
             </form>
           ) : null}
         </div>
-      ) : timed && current.started ? (
+      ) : timed && !finished && current.started ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-5 py-3.5 text-[13px] text-muted">
           <span>
             Ensuite : aucune série préparée. Vous pouvez la préparer maintenant : elle attendra la clôture de

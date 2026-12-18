@@ -31,7 +31,7 @@ import {
   seriesBoard,
   seriesPhase,
 } from "@/domain/series";
-import { createWaveFromPool, ensureSeriesRows, prepareNextWave } from "@/lib/series-flow";
+import { createWaveFromPool, dissolveSeries, ensureSeriesRows, prepareNextWave } from "@/lib/series-flow";
 import { announceMatchStart, announceSeries } from "@/lib/match-notify";
 import { ensureSeriesSchema } from "@/lib/schema";
 import {
@@ -341,9 +341,52 @@ export async function setTournamentStatus(formData: FormData): Promise<void> {
   const tournament = await assertTournament(tournamentId, viewer);
   if (!["draft", "open", "running", "finished"].includes(status)) redirect(`/organisation/tournois/${tournamentId}`);
 
-  await write("UPDATE tournaments SET status = ?, updated_at = ? WHERE id = ?", [status, Date.now(), tournamentId]);
+  const now = Date.now();
+  if (status === "finished") {
+    await ensureSeriesSchema();
+    const db = getDb();
+    // Tournoi terminé : une série préparée mais jamais lancée retourne dans la
+    // file, sinon elle réapparaîtrait « prête » après l'arrêt du tournoi.
+    const prepared = await db
+      .prepare(
+        `SELECT s.id FROM series s
+          WHERE s.tournament_id = ? AND s.starts_at IS NULL AND s.closed_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM matches m
+                             WHERE m.series_id = s.id
+                               AND (m.status <> 'scheduled' OR m.score_a IS NOT NULL OR m.score_b IS NOT NULL))`,
+      )
+      .bind(tournamentId)
+      .all<{ id: string }>();
+    for (const line of prepared.results ?? []) {
+      await dissolveSeries(db, tournamentId, line.id);
+    }
+    // Les séries encore ouvertes sont closes et leur chrono coupé : plus rien
+    // ne tourne après la fin du tournoi.
+    await db.batch([
+      db
+        .prepare(
+          `UPDATE matches SET status = 'scheduled', court = NULL, started_at = NULL, updated_at = ?
+            WHERE tournament_id = ? AND status = 'running'
+              AND series_id IN (SELECT id FROM series WHERE tournament_id = ? AND closed_at IS NULL)`,
+        )
+        .bind(now, tournamentId, tournamentId),
+      db
+        .prepare(
+          `UPDATE series
+              SET closed_at = ?, ends_at = CASE WHEN ends_at IS NULL OR ends_at > ? THEN ? ELSE ends_at END,
+                  updated_at = ?
+            WHERE tournament_id = ? AND closed_at IS NULL`,
+        )
+        .bind(now, now, now, now, tournamentId),
+    ]);
+  }
+
+  await write("UPDATE tournaments SET status = ?, updated_at = ? WHERE id = ?", [status, now, tournamentId]);
   await log(viewer, "tournament.status", "tournament", tournamentId, tournament.name, `Statut : ${status}`);
   revalidatePath(`/organisation/tournois/${tournamentId}`);
+  revalidatePath(`/tournois/${tournamentId}`);
+  revalidatePath(`/ecran/${tournamentId}`);
+  revalidatePath("/organisation");
 }
 
 export async function deleteTournament(formData: FormData): Promise<void> {
@@ -620,6 +663,7 @@ export async function addTimedRound(formData: FormData): Promise<void> {
   const tournament = await assertTournament(tournamentId, viewer);
   const settings = parseSettings(tournament.settings);
   const back = `/organisation/tournois/${tournamentId}`;
+  if (tournament.status === "finished") redirect(`${back}?erreur=termine`);
 
   const matches = await listMatches(tournamentId);
   const seriesRows = await listSeries(tournamentId);
@@ -757,6 +801,7 @@ export async function startMatch(formData: FormData): Promise<void> {
   const tournament = await staffTournament(tournamentId, viewer);
   const settings = parseSettings(tournament.settings);
   const back = `/organisation/tournois/${tournamentId}`;
+  if (tournament.status === "finished") redirect(`${back}?erreur=termine`);
   const wantedCourt = clampInt(formData.get("court"), 0, 24, 0);
 
   const match = await row<{

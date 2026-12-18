@@ -1,7 +1,11 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh, FullScreenButton, LiveClock } from "@/components/live-screen";
-import { getTournament, listMatches, listSeries } from "@/lib/queries";
+import { getTournament, listEntries, listMatches, listRegistrations, listSeries } from "@/lib/queries";
 import { parseSettings } from "@/domain/types";
+import { computeStandings, poolLabel } from "@/domain/draw";
+import { individualStandings } from "@/domain/standings";
+import { IndividualRanking } from "@/components/ranking";
 import {
   buildSeriesBoard,
   matchEndsAt,
@@ -119,13 +123,51 @@ function PreparedSeries({ slot, matches }: { slot: SeriesSlot; matches: LiveMatc
   );
 }
 
-export default async function LiveScreenPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function LiveScreenPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ vue?: string }>;
+}) {
   const { id } = await params;
+  const { vue } = await searchParams;
   const tournament = await getTournament(id);
   if (!tournament) notFound();
 
   const settings = parseSettings(tournament.settings);
-  const [seriesRows, matches] = await Promise.all([listSeries(id), listMatches(id)]);
+  const [seriesRows, matches, entries, registrations] = await Promise.all([
+    listSeries(id),
+    listMatches(id),
+    listEntries(id),
+    listRegistrations(id),
+  ]);
+  const showRanking = vue === "classement";
+  const ranking =
+    settings.format === "timed"
+      ? individualStandings(
+          registrations
+            .filter((registration) => registration.status === "confirmed")
+            .map((registration) => ({ id: registration.id, name: registration.player_name })),
+          entries.map((entry) => ({
+            id: entry.id,
+            memberIds: (entry.member_ids ?? "").split(",").filter(Boolean),
+          })),
+          matches
+            .filter((match) => match.phase === "timed")
+            .map((match) => ({
+              entryA: match.entry_a,
+              entryB: match.entry_b,
+              scoreA: match.score_a,
+              scoreB: match.score_b,
+              status: match.status,
+            })),
+          { win: settings.pointsWin, draw: settings.pointsDraw, loss: settings.pointsLoss },
+        )
+      : [];
+  const poolIndexes = [...new Set(entries.map((entry) => entry.pool_index).filter((value): value is number => value !== null))].sort(
+    (a, b) => a - b,
+  );
   const slots = buildSeriesBoard(seriesRows, matches);
   const board = seriesBoard(slots);
   const current = board.current;
@@ -189,6 +231,24 @@ export default async function LiveScreenPage({ params }: { params: Promise<{ id:
                   : `${seriesLabel(current.phase, current.ordinal)} · ${currentMatches.length} match(s) préparé(s) · départ au signal de l'organisation`
                 : "En attente de la prochaine série"}
             </p>
+            <nav className="mt-2.5 inline-flex items-center gap-1 rounded-xl border border-line bg-card p-1">
+              <Link
+                href={`/ecran/${id}`}
+                className={`rounded-lg px-3 py-1.5 text-[13px] font-semibold ${
+                  showRanking ? "text-muted hover:text-accent-dark" : "bg-accent-soft text-accent-dark"
+                }`}
+              >
+                Terrains
+              </Link>
+              <Link
+                href={`/ecran/${id}?vue=classement`}
+                className={`rounded-lg px-3 py-1.5 text-[13px] font-semibold ${
+                  showRanking ? "bg-accent-soft text-accent-dark" : "text-muted hover:text-accent-dark"
+                }`}
+              >
+                Classement
+              </Link>
+            </nav>
           </div>
           <div className="flex items-end gap-4">
             <div className="text-right">
@@ -208,6 +268,61 @@ export default async function LiveScreenPage({ params }: { params: Promise<{ id:
           </div>
         </header>
 
+        {showRanking ? (
+          <div className="mt-5">
+            {settings.format === "timed" ? (
+              <>
+                <h2 className="text-[13px] font-semibold uppercase tracking-wide text-muted">
+                  Classement individuel
+                </h2>
+                <div className="mt-2">
+                  <IndividualRanking rows={ranking} large />
+                </div>
+              </>
+            ) : settings.format === "classic" && poolIndexes.length > 0 ? (
+              <div className="grid gap-4 md:grid-cols-2">
+                {poolIndexes.map((poolIndex) => {
+                  const poolEntries = entries.filter((entry) => entry.pool_index === poolIndex);
+                  const poolMatches = matches.filter(
+                    (match) => match.pool_index === poolIndex && match.phase === "pool",
+                  );
+                  const standings = computeStandings(
+                    poolEntries,
+                    poolMatches.map((match) => ({
+                      entryA: match.entry_a,
+                      entryB: match.entry_b,
+                      scoreA: match.score_a,
+                      scoreB: match.score_b,
+                      status: match.status,
+                    })),
+                    { win: settings.pointsWin, draw: settings.pointsDraw, loss: settings.pointsLoss },
+                  );
+                  return (
+                    <section key={poolIndex} className="rounded-2xl border border-line bg-card p-4">
+                      <h2 className="text-[13px] font-semibold uppercase tracking-wide text-muted">
+                        {poolLabel(poolIndex)}
+                      </h2>
+                      <ul className="mt-2 divide-y divide-line-soft">
+                        {standings.map((line) => (
+                          <li key={line.entryId} className="flex items-center gap-3 py-2 text-[17px]">
+                            <span className="w-6 text-right tabular-nums text-muted">{line.rank}</span>
+                            <span className="min-w-0 flex-1 truncate font-semibold">{line.name}</span>
+                            <span className="tabular-nums">{line.won} V</span>
+                            <span className="tabular-nums text-muted">{line.lost} D</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="rounded-2xl border border-dashed border-line bg-card p-6 text-[15px] text-muted">
+                Le classement n&apos;est pas disponible pour ce format.
+              </p>
+            )}
+          </div>
+        ) : (
         <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
           <div className="min-w-0 space-y-4">
             {current && !showCourts ? (
@@ -335,6 +450,7 @@ export default async function LiveScreenPage({ params }: { params: Promise<{ id:
             </section>
           </aside>
         </div>
+        )}
       </div>
     </main>
   );

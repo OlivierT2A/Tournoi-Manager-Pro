@@ -130,6 +130,7 @@ export async function openSeries(formData: FormData): Promise<void> {
   if (!canManageTournament({ role: viewer.role, clubId: viewer.clubId }, tournament.club_id)) {
     redirect("/organisation/tournois?erreur=droits");
   }
+  if (tournament.status === "finished") redirect(back(tournamentId, "erreur=termine"));
 
   const settings = parseSettings(tournament.settings);
   const slots = await loadBoard(tournamentId);
@@ -322,6 +323,7 @@ export async function regenerateSeries(formData: FormData): Promise<void> {
     redirect("/organisation/tournois?erreur=droits");
   }
   if (tournament.format !== "timed") redirect(back(tournamentId, "erreur=format"));
+  if (tournament.status === "finished") redirect(back(tournamentId, "erreur=termine"));
 
   const settings = parseSettings(tournament.settings);
   const slots = await loadBoard(tournamentId);
