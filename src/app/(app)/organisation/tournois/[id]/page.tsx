@@ -264,7 +264,12 @@ export default async function ManageTournamentPage({
   // Série en cours : ses matchs d'abord, puis les matchs à venir, puis les
   // matchs terminés. L'organisation travaille sur mobile : rien ne doit la
   // forcer à traverser les inscriptions pour saisir un score.
-  const slots = buildSeriesBoard(seriesRows, matches);
+  const allSlots = buildSeriesBoard(seriesRows, matches);
+  // Tournoi déjà terminé avant ce correctif : une série restée « prête » (jamais
+  // lancée, aucun match joué) ne doit plus s'afficher comme série en cours.
+  const slots = finishedTournament
+    ? allSlots.filter((slot) => slot.started || slot.done || slot.finished > 0 || slot.running > 0)
+    : allSlots;
   const board = seriesBoard(slots);
   const currentSeries = board.current;
   const currentIds = new Set(currentSeries ? currentSeries.matches.map((match) => match.id) : []);

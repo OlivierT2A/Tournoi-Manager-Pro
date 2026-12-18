@@ -143,6 +143,7 @@ export default async function LiveScreenPage({
     listRegistrations(id),
   ]);
   const showRanking = vue === "classement";
+  const tournamentFinished = tournament.status === "finished";
   const ranking =
     settings.format === "timed"
       ? individualStandings(
@@ -168,7 +169,11 @@ export default async function LiveScreenPage({
   const poolIndexes = [...new Set(entries.map((entry) => entry.pool_index).filter((value): value is number => value !== null))].sort(
     (a, b) => a - b,
   );
-  const slots = buildSeriesBoard(seriesRows, matches);
+  const allSlots = buildSeriesBoard(seriesRows, matches);
+  // Tournoi terminé : une série préparée mais jamais lancée ne s'affiche plus.
+  const slots = tournamentFinished
+    ? allSlots.filter((slot) => slot.started || slot.done || slot.finished > 0 || slot.running > 0)
+    : allSlots;
   const board = seriesBoard(slots);
   const current = board.current;
   const started = Boolean(current?.started);
