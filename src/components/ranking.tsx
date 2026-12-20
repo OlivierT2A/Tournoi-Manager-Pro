@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { Card } from "@/components/ui";
+import { AutoScroll } from "@/components/screen-views";
 import type { IndividualStanding } from "@/domain/standings";
 
 const HEADERS = ["#", "Joueur", "J", "V", "N", "D", "Pts"] as const;
@@ -25,10 +26,12 @@ export function IndividualRanking({
   rows,
   highlight = [],
   large = false,
+  autoScroll = false,
 }: {
   rows: IndividualStanding[];
   highlight?: string[];
   large?: boolean;
+  autoScroll?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const mineRef = useRef<HTMLDivElement>(null);
@@ -56,6 +59,34 @@ export function IndividualRanking({
   const gridCols = large
     ? "grid-cols-[3rem_minmax(0,1fr)_4rem_4rem_4rem_4rem_5rem]"
     : "grid-cols-[2rem_minmax(0,1fr)_2.5rem_2.5rem_2.5rem_2.5rem_3rem]";
+
+  const body =
+    visible.length === 0 ? (
+      <p className="px-5 py-9 text-center text-sm text-muted">Aucun joueur trouvé.</p>
+    ) : (
+      <div className="divide-y divide-line-soft">
+        {visible.map((line) => {
+          const isMine = mine.has(line.registrationId);
+          return (
+            <div
+              key={line.registrationId}
+              ref={isMine ? mineRef : undefined}
+              className={`grid items-center gap-2 px-5 ${large ? "py-3 text-[18px]" : "py-2.5 text-[13.5px]"} ${gridCols} ${
+                isMine ? "bg-accent-soft/60 font-semibold" : ""
+              }`}
+            >
+              <span className="text-right tabular-nums text-muted">{line.rank}</span>
+              <span className="min-w-0 truncate font-medium">{line.name}</span>
+              <span className="text-right tabular-nums">{line.played}</span>
+              <span className="text-right tabular-nums">{line.won}</span>
+              <span className="text-right tabular-nums">{line.drawn}</span>
+              <span className="text-right tabular-nums">{line.lost}</span>
+              <span className="text-right font-semibold tabular-nums">{line.points}</span>
+            </div>
+          );
+        })}
+      </div>
+    );
 
   return (
     <Card className="overflow-hidden">
@@ -95,32 +126,7 @@ export function IndividualRanking({
           </span>
         ))}
       </div>
-      {visible.length === 0 ? (
-        <p className="px-5 py-9 text-center text-sm text-muted">Aucun joueur trouvé.</p>
-      ) : (
-        <div className="divide-y divide-line-soft">
-          {visible.map((line) => {
-            const isMine = mine.has(line.registrationId);
-            return (
-              <div
-                key={line.registrationId}
-                ref={isMine ? mineRef : undefined}
-                className={`grid items-center gap-2 px-5 ${large ? "py-3 text-[18px]" : "py-2.5 text-[13.5px]"} ${gridCols} ${
-                  isMine ? "bg-accent-soft/60 font-semibold" : ""
-                }`}
-              >
-                <span className="text-right tabular-nums text-muted">{line.rank}</span>
-                <span className="min-w-0 truncate font-medium">{line.name}</span>
-                <span className="text-right tabular-nums">{line.played}</span>
-                <span className="text-right tabular-nums">{line.won}</span>
-                <span className="text-right tabular-nums">{line.drawn}</span>
-                <span className="text-right tabular-nums">{line.lost}</span>
-                <span className="text-right font-semibold tabular-nums">{line.points}</span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {autoScroll ? <AutoScroll>{body}</AutoScroll> : body}
     </Card>
   );
 }
