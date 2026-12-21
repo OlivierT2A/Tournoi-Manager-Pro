@@ -22,7 +22,6 @@ const STATEMENTS = [
      created_at      INTEGER NOT NULL,
      updated_at      INTEGER NOT NULL
    )`,
-  "CREATE UNIQUE INDEX IF NOT EXISTS series_round ON series (tournament_id, phase, round)",
   "CREATE INDEX IF NOT EXISTS series_by_tournament ON series (tournament_id, round)",
   `CREATE TABLE IF NOT EXISTS match_forfeits (
      match_id        TEXT NOT NULL,
@@ -44,7 +43,42 @@ const STATEMENTS = [
 const COLUMNS: Array<{ table: string; column: string; definition: string }> = [
   { table: "matches", column: "series_id", definition: "TEXT" },
   { table: "matches", column: "forfeit_side", definition: "TEXT" },
+  // Série mixte validée une fois : l'accord vaut pour tout le tournoi.
+  { table: "tournaments", column: "mixed_ok", definition: "INTEGER NOT NULL DEFAULT 0" },
+  // Numéro affiché de la série, indépendant du numéro de ronde.
+  { table: "series", column: "ordinal", definition: "INTEGER NOT NULL DEFAULT 0" },
 ];
+
+/**
+ * Passage de « une série par ronde » à « une série = un tour de terrains » :
+ * l'index unique par ronde disparaît et les matchs sont rattachés à leur série
+ * par `series_id`. Exécuté une seule fois, quand l'ancien index existe encore.
+ */
+async function splitRoundsFromSeries(db: ReturnType<typeof getDb>): Promise<void> {
+  let legacy = false;
+  try {
+    const found = await db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'series_round'")
+      .all<{ name: string }>();
+    legacy = (found.results ?? []).length > 0;
+  } catch {
+    legacy = false;
+  }
+  if (!legacy) return;
+
+  await db.prepare("DROP INDEX IF EXISTS series_round").run();
+  await db.prepare("UPDATE series SET ordinal = round WHERE ordinal = 0").run();
+  await db
+    .prepare(
+      `UPDATE matches
+          SET series_id = (SELECT s.id FROM series s
+                            WHERE s.tournament_id = matches.tournament_id
+                              AND s.phase = matches.phase AND s.round = matches.round
+                            ORDER BY s.created_at, s.id LIMIT 1)
+        WHERE series_id IS NULL AND phase IN ('timed', 'pool', 'bracket')`,
+    )
+    .run();
+}
 
 let ready: Promise<void> | null = null;
 
@@ -71,6 +105,7 @@ async function run(): Promise<void> {
       // alors déjà, ce n'est pas une erreur.
     }
   }
+  await splitRoundsFromSeries(db);
 }
 
 /** À appeler avant toute requête qui touche aux séries, aux forfaits ou au pointage. */

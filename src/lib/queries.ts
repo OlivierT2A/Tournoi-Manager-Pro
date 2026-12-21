@@ -104,12 +104,17 @@ export type EntryRecord = {
   round_index: number | null;
   is_joker: number;
   members: string | null;
+  /** Identifiants d'inscription des membres, séparés par une virgule. */
+  member_ids: string | null;
 };
 
 const SQL_ENTRIES = `SELECT e.id, e.tournament_id, e.name, e.pool_index, e.seed_rank, e.round_index, e.is_joker,
             (SELECT GROUP_CONCAT(r.player_name, ' / ')
                FROM entry_members em JOIN registrations r ON r.id = em.registration_id
-              WHERE em.entry_id = e.id) AS members
+              WHERE em.entry_id = e.id) AS members,
+            (SELECT GROUP_CONCAT(em.registration_id, ',')
+               FROM entry_members em
+              WHERE em.entry_id = e.id) AS member_ids
        FROM entries e
       WHERE e.tournament_id = ?
       ORDER BY (e.round_index IS NULL), e.round_index, (e.pool_index IS NULL), e.pool_index, e.name`;
@@ -145,6 +150,7 @@ export type MatchRecord = {
   score_b: number | null;
   status: "scheduled" | "running" | "finished";
   court: number | null;
+  started_at: number | null;
   scheduled_at: number | null;
   pending_score_a: number | null;
   pending_score_b: number | null;
@@ -160,6 +166,7 @@ export type SeriesRecord = {
   tournament_id: string;
   phase: "pool" | "timed" | "bracket";
   round: number;
+  ordinal: number;
   starts_at: number | null;
   ends_at: number | null;
   closed_at: number | null;
@@ -174,12 +181,12 @@ const SQL_MATCHES = `SELECT m.*, ea.name AS entry_a_name, eb.name AS entry_b_nam
       WHERE m.tournament_id = ?
       ORDER BY m.round, m.seq`;
 
-/** Séries d'un tournoi : une ligne par ronde, avec son chrono. */
+/** Séries d'un tournoi : une ligne par série, avec son chrono et son numéro. */
 export async function listSeries(tournamentId: string): Promise<SeriesRecord[]> {
   await ensureSeriesSchema();
   return rows<SeriesRecord>(
-    `SELECT id, tournament_id, phase, round, starts_at, ends_at, closed_at, mixed_confirmed, created_at
-       FROM series WHERE tournament_id = ? ORDER BY round, phase`,
+    `SELECT id, tournament_id, phase, round, ordinal, starts_at, ends_at, closed_at, mixed_confirmed, created_at
+       FROM series WHERE tournament_id = ? ORDER BY ordinal, round, phase`,
     [tournamentId],
   );
 }
@@ -413,8 +420,8 @@ export async function notificationFeed(
 
 const SQL_PLAYER_CHOICES = "SELECT id, name FROM users WHERE deleted_at IS NULL ORDER BY name LIMIT 300";
 const SQL_ATTENDANCE = "SELECT registration_id FROM tournament_attendance WHERE tournament_id = ?";
-const SQL_SERIES = `SELECT id, tournament_id, phase, round, starts_at, ends_at, closed_at, mixed_confirmed, created_at
-       FROM series WHERE tournament_id = ? ORDER BY round, phase`;
+const SQL_SERIES = `SELECT id, tournament_id, phase, round, ordinal, starts_at, ends_at, closed_at, mixed_confirmed, created_at
+       FROM series WHERE tournament_id = ? ORDER BY ordinal, round, phase`;
 
 /** Fiche de gestion d'un tournoi : tout ce que l'écran d'organisation affiche. */
 export async function manageTournamentData(tournamentId: string): Promise<{

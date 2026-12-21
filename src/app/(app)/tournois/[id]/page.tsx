@@ -2,12 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, CardBody, EmptyState, Notice, PageHeader, SectionTitle } from "@/components/ui";
 import { requireViewer } from "@/lib/auth";
-import { formatDate, formatTime } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { DISCIPLINE_LABELS, FORMAT_LABELS, STATUS_LABELS, parseSettings } from "@/domain/types";
 import { computeStandings, poolLabel } from "@/domain/draw";
+import { individualStandings } from "@/domain/standings";
+import { IndividualRanking } from "@/components/ranking";
+import { PlayerMatchList } from "@/components/player-matches";
 import { tournamentOverview } from "@/lib/queries";
 import { cancelRegistration, registerToTournament } from "@/app/actions/player";
-import { proposeScore, respondScore } from "@/app/actions/scores";
 import { selfCheckIn } from "@/app/actions/series";
 import { DefiPanel } from "@/components/defi-panel";
 import { BracketView } from "@/components/bracket-view";
@@ -46,7 +48,6 @@ export default async function TournamentPage({
   if (!tournament) notFound();
 
   const settings = parseSettings(tournament.settings);
-  const myEntrySet = new Set(myEntries);
   const scoreMessage = query.score ? MESSAGES[query.score] : undefined;
   const scoreFailing =
     query.score === "ferme" || query.score === "droits" || query.score === "invalide" || query.score === "forfait";
@@ -55,6 +56,28 @@ export default async function TournamentPage({
     (a, b) => a - b,
   );
   const bracketMatches = matches.filter((match) => match.phase === "bracket");
+  const timedRanking =
+    settings.format === "timed"
+      ? individualStandings(
+          registrations
+            .filter((entry) => entry.status === "confirmed")
+            .map((entry) => ({ id: entry.id, name: entry.player_name })),
+          entries.map((entry) => ({
+            id: entry.id,
+            memberIds: (entry.member_ids ?? "").split(",").filter(Boolean),
+          })),
+          matches
+            .filter((match) => match.phase === "timed")
+            .map((match) => ({
+              entryA: match.entry_a,
+              entryB: match.entry_b,
+              scoreA: match.score_a,
+              scoreB: match.score_b,
+              status: match.status,
+            })),
+          { win: settings.pointsWin, draw: settings.pointsDraw, loss: settings.pointsLoss },
+        )
+      : [];
 
   return (
     <div>
@@ -205,8 +228,20 @@ export default async function TournamentPage({
         </div>
       ) : (
         <>
-          <SectionTitle>Poules et classements</SectionTitle>
-          <div className="grid gap-3.5 md:grid-cols-2">
+          {settings.format === "timed" ? (
+            <>
+              <SectionTitle>Classement</SectionTitle>
+              <IndividualRanking
+                rows={timedRanking}
+                highlight={registration ? [registration.id] : []}
+              />
+            </>
+          ) : null}
+
+          {poolIndexes.length > 0 ? (
+            <>
+              <SectionTitle>Poules et classements</SectionTitle>
+              <div className="grid gap-3.5 md:grid-cols-2">
             {poolIndexes.map((poolIndex) => {
               const poolEntries = entries.filter((entry) => entry.pool_index === poolIndex);
               const poolMatches = matches.filter(
@@ -242,7 +277,9 @@ export default async function TournamentPage({
                 </Card>
               );
             })}
-          </div>
+              </div>
+            </>
+          ) : null}
 
           {bracketMatches.length > 0 ? (
             <>
@@ -253,112 +290,33 @@ export default async function TournamentPage({
 
           <SectionTitle>Matchs</SectionTitle>
           <Card>
-            {matches.length === 0 ? (
-              <EmptyState title="Aucun match programmé" />
-            ) : (
-              <div>
-                {matches.map((match) => {
-                  const side = myEntrySet.has(match.entry_a ?? "")
-                    ? "A"
-                    : myEntrySet.has(match.entry_b ?? "")
-                      ? "B"
-                      : null;
-                  const waitingSide = match.pending_side === "A" ? "B" : "A";
-                  const canScore = Boolean(side) && match.status !== "finished" && settings.scoreEntry === "players";
-                  const pending = match.pending_score_a !== null && match.pending_score_b !== null;
-                  return (
-                    <div key={match.id} className="list-row flex-wrap">
-                      <div className="w-16 shrink-0 text-xs text-muted">{match.label}</div>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[14px] font-medium">
-                          {match.entry_a_name ?? "À déterminer"} — {match.entry_b_name ?? "À déterminer"}
-                        </div>
-                        <div className="mt-0.5 text-xs text-muted">
-                          {match.status === "finished"
-                            ? "Terminé"
-                            : pending
-                              ? "Score en attente de confirmation"
-                              : match.status === "running"
-                                ? "En cours"
-                                : "À jouer"}
-                          {match.court ? ` · terrain ${match.court}` : ""}
-                          {match.scheduled_at ? ` · ${formatTime(match.scheduled_at)}` : ""}
-                        </div>
-                      </div>
-                      <div className="shrink-0 text-[15px] font-semibold tabular-nums">
-                        {match.score_a ?? "–"} <span className="text-muted">/</span> {match.score_b ?? "–"}
-                      </div>
-                      {canScore ? (
-                        <div className="mt-2 flex w-full flex-col gap-2">
-                          {pending ? (
-                            <div className="rounded-lg border border-line bg-canvas px-3 py-2 text-[13px]">
-                              Proposition : <strong>{match.pending_score_a}</strong> –{" "}
-                              <strong>{match.pending_score_b}</strong>
-                              {side === waitingSide ? (
-                                <span className="text-muted"> · à confirmer par votre équipe</span>
-                              ) : match.pending_by === viewer.id ? (
-                                <span className="text-muted"> · en attente de l&apos;adversaire</span>
-                              ) : null}
-                            </div>
-                          ) : null}
-                          {side && !match.pending_by ? (
-                            <form action={proposeScore} className="flex flex-wrap items-center gap-1.5">
-                              <input type="hidden" name="tournamentId" value={tournament.id} />
-                              <input type="hidden" name="returnTo" value={`/tournois/${tournament.id}`} />
-                              <input type="hidden" name="matchId" value={match.id} />
-                              <input
-                                className="input h-9 w-14 text-center"
-                                name="scoreA"
-                                type="number"
-                                min={0}
-                                max={99}
-                                required
-                                aria-label="Score de la première équipe"
-                              />
-                              <span className="text-xs text-muted">–</span>
-                              <input
-                                className="input h-9 w-14 text-center"
-                                name="scoreB"
-                                type="number"
-                                min={0}
-                                max={99}
-                                required
-                                aria-label="Score de la seconde équipe"
-                              />
-                              <button type="submit" className="btn-quiet">
-                                Proposer le score
-                              </button>
-                            </form>
-                          ) : null}
-                          {side === waitingSide && match.pending_by ? (
-                            <div className="flex flex-wrap gap-2">
-                              <form action={respondScore}>
-                                <input type="hidden" name="tournamentId" value={tournament.id} />
-                                <input type="hidden" name="returnTo" value={`/tournois/${tournament.id}`} />
-                                <input type="hidden" name="matchId" value={match.id} />
-                                <input type="hidden" name="accept" value="1" />
-                                <button type="submit" className="btn-primary">
-                                  Confirmer le score
-                                </button>
-                              </form>
-                              <form action={respondScore}>
-                                <input type="hidden" name="tournamentId" value={tournament.id} />
-                                <input type="hidden" name="returnTo" value={`/tournois/${tournament.id}`} />
-                                <input type="hidden" name="matchId" value={match.id} />
-                                <input type="hidden" name="accept" value="0" />
-                                <button type="submit" className="btn-ghost">
-                                  Refuser
-                                </button>
-                              </form>
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <PlayerMatchList
+              tournamentId={tournament.id}
+              viewerId={viewer.id}
+              myEntryIds={myEntries}
+              playersCanScore={settings.scoreEntry === "players"}
+              playerNames={registrations
+                .filter((entry) => entry.status === "confirmed")
+                .map((entry) => entry.player_name)
+                .sort((a, b) => a.localeCompare(b, "fr"))}
+              matches={matches.map((match) => ({
+                id: match.id,
+                label: match.label,
+                entry_a: match.entry_a,
+                entry_b: match.entry_b,
+                entry_a_name: match.entry_a_name,
+                entry_b_name: match.entry_b_name,
+                status: match.status,
+                court: match.court,
+                scheduled_at: match.scheduled_at,
+                score_a: match.score_a,
+                score_b: match.score_b,
+                pending_side: match.pending_side,
+                pending_score_a: match.pending_score_a,
+                pending_score_b: match.pending_score_b,
+                pending_by: match.pending_by,
+              }))}
+            />
           </Card>
         </>
       )}
