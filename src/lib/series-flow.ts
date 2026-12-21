@@ -299,7 +299,7 @@ export async function prepareNextWave({
           WHERE s.tournament_id = ? AND s.phase = 'timed' AND s.starts_at IS NULL AND s.closed_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM matches m
                              WHERE m.series_id = s.id
-                               AND (m.status <> 'scheduled' OR m.score_a IS NOT NULL)))
+                               AND (m.status <> 'scheduled' OR m.score_a IS NOT NULL))
           ORDER BY s.ordinal DESC LIMIT 1`,
       )
       .bind(tournamentId)
